@@ -446,7 +446,7 @@ export default function NotesPage({
     <main>
       <header className="mb-3">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Notes</h1>
+          <h1 className="text-[27px] font-extrabold tracking-[-0.4px] text-[#16233f]">Notes</h1>
           <div className="flex shrink-0 items-center gap-1">
             {canBookmark && (
               <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'feed' : 'saved')}
@@ -463,7 +463,7 @@ export default function NotesPage({
             )}
             {canManage && (
               <button type="button" onClick={() => setPostOpen(true)}
-                className="ml-1 shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm" style={{ minHeight: 0 }}>
+                className="ml-1 shrink-0 rounded-full bg-[#0a2a6b] px-[19px] py-2.5 text-[14.5px] font-extrabold text-white shadow-[0_6px_16px_rgba(10,42,107,0.25)]" style={{ minHeight: 0 }}>
                 + Add
               </button>
             )}
@@ -486,7 +486,7 @@ export default function NotesPage({
               navbar when it hides, back up when it returns
               (Jim, 27 Dec 2026). */}
           <button type="button" onClick={() => setView('courses')}
-            className="fixed right-4 z-40 flex items-center gap-1 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_20px_rgba(22,51,109,0.35)] transition-[bottom] duration-300"
+            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#26334d] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
             style={{ minHeight: 0, bottom: navHidden
               ? 'calc(env(safe-area-inset-bottom) + 20px)'
               : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
@@ -655,61 +655,80 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
   onBookmark?: () => void;
   onOpen: (material: Material) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const name = post.uploaderName ?? 'StudentHub';
   const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
+  const subline = (material: Material): string => {
+    if (material.linkUrl) {
+      try { return new URL(material.linkUrl).hostname; } catch { return material.linkUrl; }
+    }
+    const size = materialMeta({ ...material, label: '' }).replace(/^PDF\s*·\s*/, '');
+    return [material.details?.trim() || material.label?.trim() || null, size || null]
+      .filter(Boolean).join(' · ');
+  };
   return (
-    <article className="border-b border-[#e4e9f2] py-4 first:pt-1">
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+    <article className="relative border-t border-[rgba(100,120,160,0.14)] px-[2px] pb-[9px] pt-[11px] first:border-t-0 first:pt-1.5">
+      <div className="flex items-center gap-[11px]">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[17px] font-extrabold text-white"
           style={{ backgroundColor: colour }}>
           {name.slice(0, 1).toUpperCase()}
         </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[15px] font-bold leading-tight text-[#172235]">{name}</span>
-          <span className="block text-xs text-[#667085]">{relativeTime(post.createdAt)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15.5px] font-bold leading-normal text-[#16233f]">{name}</span>
+          <span className="block text-[12.5px] leading-normal text-[#7a879c]">{relativeTime(post.createdAt)}</span>
         </span>
+        <button type="button" aria-label="Post options" aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+          className="shrink-0 px-1 text-lg leading-none tracking-[1px] text-[#93a1b8]" style={{ minHeight: 0, minWidth: 0 }}>
+          •••
+        </button>
       </div>
-      {post.caption && (
-        <p className="mt-2.5 whitespace-pre-wrap text-[15px] leading-snug text-[#172235]">{post.caption}</p>
+      {menuOpen && onBookmark && (
+        <div className="absolute right-0 top-12 z-30 overflow-hidden rounded-xl border border-[rgba(160,175,200,0.4)] bg-white shadow-[0_10px_28px_rgba(30,50,90,0.16)]">
+          <button type="button" onClick={() => { setMenuOpen(false); onBookmark(); }}
+            className="block w-full px-4 py-2.5 text-left text-sm font-semibold text-[#26334d]" style={{ minHeight: 0 }}>
+            {bookmarked ? 'Remove from Saved' : 'Save post'}
+          </button>
+        </div>
       )}
-      <p className="mt-2 text-[13px] text-[#475467]">
-        <span className="font-bold text-[#16336d]">{post.courseCode}</span>
+      {post.caption && (
+        <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#1c2a47]">{post.caption}</p>
+      )}
+      <p className="mt-[5px] text-[12.5px] leading-normal text-[#7a879c]">
+        <span className="font-bold text-[#0a2a6b]">{post.courseCode}</span>
         {' · '}{kindLabel(post.kind)}
         {post.teacherName ? ` · ${post.teacherName}` : ''}
       </p>
-      <div className="mt-2 overflow-hidden rounded-2xl border border-[#dbe4f2] bg-white/70">
+      <div className="mt-2 overflow-hidden rounded-2xl border border-[rgba(160,175,200,0.35)] bg-white/[0.72]">
         {post.attachments.map((material, index) => (
           <button key={material.id} type="button" onClick={() => onOpen(material)}
-            className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${index > 0 ? 'border-t border-[#eef2f8]' : ''}`}
+            className={`flex w-full items-center gap-[11px] px-3 py-[9px] text-left ${index > 0 ? 'border-t border-[rgba(100,120,160,0.12)]' : ''}`}
             style={{ minHeight: 0 }}>
-            <span className={`flex h-9 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold ${
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[10.5px] font-extrabold ${
               attachmentTag(material) === 'PDF' ? 'bg-[#fef3c7] text-[#92400e]'
                 : attachmentTag(material) === 'LINK' ? 'bg-[#dcfce7] text-[#166534]'
-                  : 'bg-[#e3ecfb] text-[#16336d]'}`}>
-              {attachmentTag(material)}
+                  : 'bg-[#e0e7ff] text-[#0a2a6b]'}`}>
+              {attachmentTag(material) === 'LINK' ? '↗'
+                : attachmentTag(material) === 'PPTX' ? 'PPT' : attachmentTag(material)}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-[#172235]">{material.title}</span>
-              <span className="block truncate text-xs text-[#667085]">
-                {[material.details?.trim() || material.label?.trim() || null,
-                  materialMeta({ ...material, label: '' }) || null].filter(Boolean).join(' · ')}
-              </span>
+              <span className="block truncate text-sm font-bold leading-normal text-[#16233f]">{material.title}</span>
+              <span className="block truncate text-[11.5px] leading-normal text-[#7a879c]">{subline(material)}</span>
             </span>
           </button>
         ))}
       </div>
       {onBookmark && (
         <button type="button" onClick={onBookmark}
-          className={`mt-2 flex items-center gap-1.5 text-[13px] font-semibold ${bookmarked ? 'text-[#16336d]' : 'text-[#475467]'}`}
+          className={`mt-[7px] flex items-center gap-1.5 text-[13px] font-bold ${bookmarked ? 'text-[#0a2a6b]' : 'text-[#5b6b86]'}`}
           style={{ minHeight: 0 }}>
-          <Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} />
+          <Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2} />
           {bookmarked ? 'Saved' : 'Save'}
         </button>
       )}
     </article>
   );
 }
-
 
 function MaterialRow({
   material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete,
