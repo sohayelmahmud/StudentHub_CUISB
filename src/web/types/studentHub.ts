@@ -73,6 +73,7 @@ export interface RoutineSlot {
   end_time: string;
   room: string;
   teacher_name: string;
+  teacher_email?: string | null;
   slot_type: string;
   course?: ScheduleCourse;
   // One-time makeup class merged into today's list (tagged in UI).

@@ -5,6 +5,7 @@ import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 import { canonSection } from '../../shared/crSections.ts';
+import { matchTeachers } from '../../shared/teacherMatch.ts';
 import { ensureCrTables } from '../cr.ts';
 import {
     parseProgramSectionsCache,
@@ -778,6 +779,25 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                     compareShortDays(a.day_of_week, b.day_of_week) ||
                     a.start_time.localeCompare(b.start_time),
             );
+
+    // Teacher email from the teachers table (Jim, 27 Dec 2026):
+    // timetable name matched normalizing prefix/suffix/spelling;
+    // ambiguous matches get no email rather than a guess.
+    const slotTeacherNames = [...new Set(slots.map((slot) => slot.teacher_name).filter(Boolean))];
+    if (slotTeacherNames.length) {
+        const teacherRows = await c.env.gpa_db
+            .prepare('SELECT id, name, email FROM teachers')
+            .all<{ id: number; name: string; email: string | null }>()
+            .catch(() => ({ results: [] as Array<{ id: number; name: string; email: string | null }> }));
+        const emailByName = new Map<string, string | null>();
+        for (const name of slotTeacherNames) {
+            const matches = matchTeachers(name, teacherRows.results ?? []);
+            emailByName.set(name, matches.length === 1 ? matches[0].email ?? null : null);
+        }
+        for (const slot of slots as Array<Record<string, unknown>>) {
+            slot.teacher_email = emailByName.get(String(slot.teacher_name ?? '')) ?? null;
+        }
+    }
 
     // Makeup classes for this section, merged into the schedule so
     // Home/Timetable need no extra request. Server keeps a 1-day

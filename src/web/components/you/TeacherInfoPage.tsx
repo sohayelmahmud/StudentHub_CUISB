@@ -54,12 +54,8 @@ export default function TeacherInfoPage({
           {teacherNames.map((teacher, index) => {
             const teacherSlots = slotsByTeacher.get(teacher) ?? [];
             const courseTitles = [...new Set(teacherSlots.map((slot) => getCourseTitle(slot, schedule)))];
-            const rooms = [...new Set(teacherSlots.map((slot) => slot.room).filter(Boolean))];
+            const email = teacherSlots.find((slot) => slot.teacher_email)?.teacher_email ?? null;
             const expanded = expandedTeacher === teacher;
-            const classesByDay = new Map<string, RoutineSlot[]>();
-            for (const slot of teacherSlots) {
-              classesByDay.set(slot.day_of_week, [...(classesByDay.get(slot.day_of_week) ?? []), slot]);
-            }
 
             return (
               <Card key={teacher} flush className="overflow-hidden">
@@ -79,38 +75,32 @@ export default function TeacherInfoPage({
                         <span key={title} className="block truncate">{title}</span>
                       )) : 'No course listed'}
                     </span>
+                      {email ? <span className="mt-0.5 block truncate text-xs text-[#667085]">{email}</span> : null}
                   </span>
                   <Icon name="arrow" className={`h-4 w-4 shrink-0 text-[#667085] transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`} />
                 </button>
                 {expanded && (
                   <div className="space-y-3 border-t border-[#eef0ec] px-3 py-3">
                     <section>
-                      <h2 className="text-[10px] font-semibold tracking-[0.14em] text-[#667085]">CLASS ROOM</h2>
-                      <p className="mt-1.5 text-sm text-[#344054]">{rooms.length ? rooms.join(', ') : 'Not assigned'}</p>
-                    </section>
-                    <section>
                       <h2 className="text-[10px] font-semibold tracking-[0.14em] text-[#667085]">OFFICE</h2>
                       <p className="mt-1.5 text-sm text-[#344054]">Not listed</p>
                     </section>
                     <section>
                       <h2 className="text-[10px] font-semibold tracking-[0.14em] text-[#667085]">CLASSES</h2>
-                      {studentHubWeekDays.some((day) => classesByDay.has(day)) ? (
+                      {teacherSlots.length ? (
                         <ul className="mt-2 space-y-2">
-                          {studentHubWeekDays.filter((day) => classesByDay.has(day)).map((day) => (
-                            <li key={day} className="flex items-start justify-between gap-3 text-sm">
-                              <span className="font-medium text-[#344054]">{day}</span>
-                              <span className="text-right text-[#667085]">
-                                {(classesByDay.get(day) ?? [])
-                                  .sort((a, b) => {
-                                    const [ah, am] = a.start_time.split(':').map(Number);
-                                    const [bh, bm] = b.start_time.split(':').map(Number);
-                                    return ah * 60 + am - (bh * 60 + bm);
-                                  })
-                                  .map((slot) => `${formatStudentHubTime(slot.start_time)}–${formatStudentHubTime(slot.end_time)}`)
-                                  .join(', ')}
-                              </span>
-                            </li>
-                          ))}
+                          {[...teacherSlots]
+                            .sort((a, b) =>
+                              studentHubWeekDays.indexOf(a.day_of_week) - studentHubWeekDays.indexOf(b.day_of_week)
+                              || a.start_time.localeCompare(b.start_time))
+                            .map((slot) => (
+                              <li key={slot.id} className="flex items-start justify-between gap-3 text-sm">
+                                <span className="font-medium text-[#344054]">{slot.day_of_week}</span>
+                                <span className="text-right text-[#667085]">
+                                  {formatStudentHubTime(slot.start_time)}–{formatStudentHubTime(slot.end_time)}{slot.room ? ` (${slot.room})` : ''}
+                                </span>
+                              </li>
+                            ))}
                         </ul>
                       ) : <p className="mt-1.5 text-sm text-[#667085]">No class times listed.</p>}
                     </section>
