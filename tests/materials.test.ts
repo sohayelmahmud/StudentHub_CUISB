@@ -960,22 +960,28 @@ test('feedPosts: own courses only, attachments grouped, newest first', async () 
     { ...base, id: 3, courseCode: 'BIO310', title: 'C', postId: 10, createdAt: '2026-12-28T00:00:00Z' },
     { ...base, id: 4, courseCode: 'CSC241', title: 'Old', postId: null, createdAt: '2026-12-26T00:00:00Z' },
   ], ['CSC241']);
-  assert.equal(posts.length, 2);
+  assert.equal(posts.length, 1);
   assert.equal(posts[0].attachments.length, 2);
   assert.equal(posts[0].caption, 'hi');
-  assert.equal(posts[1].attachments[0].title, 'Old');
 });
 
 test('feed paginates own courses server-side; counts aggregate', async () => {
   const h = makeDb(); const env = envFor(h);
   await req(env, null, '/api/materials/feed?courses=CSC102');
   for (let i = 1; i <= 12; i++) {
-    h.raw(`INSERT INTO course_materials
-      (course_id, kind, title, storage_key, created_at, updated_at)
-      VALUES ('CSC102','slides',?, 'k', ?, ?)`,
-      `L${i}`, `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`,
+    h.raw(`INSERT INTO material_posts (course_id, kind, caption, created_at)
+      VALUES ('CSC102','slides',NULL,?)`,
       `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`);
+    h.raw(`INSERT INTO course_materials
+      (course_id, kind, title, storage_key, created_at, updated_at, post_id)
+      VALUES ('CSC102','slides',?, 'k', ?, ?, ?)`,
+      `L${i}`, `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`,
+      `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`, i);
   }
+  // Direct course-list upload: no post, must stay out of feed.
+  h.raw(`INSERT INTO course_materials
+    (course_id, kind, title, storage_key, created_at, updated_at)
+    VALUES ('CSC102','slides','Direct','k','2026-12-25T00:00:00.000Z','2026-12-25T00:00:00.000Z')`);
   h.raw(`INSERT INTO course_materials
     (course_id, kind, title, storage_key, created_at, updated_at)
     VALUES ('HUM120','notes','Other','k','2026-12-20T00:00:00.000Z','2026-12-20T00:00:00.000Z')`);
@@ -989,8 +995,8 @@ test('feed paginates own courses server-side; counts aggregate', async () => {
   assert.deepEqual(page2.posts.map((p: any) => p.attachments[0].title), ['L2', 'L1']);
   assert.equal(page2.nextCursor, null);
   const counts = await (await req(env, null, '/api/materials/counts')).json();
-  assert.equal(counts.courses.find((c: any) => c.code === 'CSC102').total, 12);
+  assert.equal(counts.courses.find((c: any) => c.code === 'CSC102').total, 13);
   assert.equal(counts.courses.find((c: any) => c.code === 'HUM120').counts.notes, 1);
   const course = await (await req(env, null, '/api/materials?course=CSC102')).json();
-  assert.equal(course.materials.length, 12);
+  assert.equal(course.materials.length, 13);
 });

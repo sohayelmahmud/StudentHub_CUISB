@@ -47,14 +47,15 @@ export interface MaterialPost {
 }
 
 /** Feed = own courses only (Jim, 27 Dec 2026), newest post
- *  first. Attachments of one post stay together; older uploads
- *  without a post each form their own one-attachment post. */
+ *  first. Attachments of one post stay together; materials
+ *  without a post (direct course-list uploads) never appear. */
 export function feedPosts(materials: Material[], myCourseCodes: string[]): MaterialPost[] {
   const mine = new Set(myCourseCodes.map((code) => code.toUpperCase()));
   const byKey = new Map<string, MaterialPost>();
   for (const material of materials) {
     if (!mine.has(material.courseCode.toUpperCase())) continue;
-    const key = material.postId ? `post-${material.postId}` : `material-${material.id}`;
+    if (!material.postId) continue;
+    const key = `post-${material.postId}`;
     const existing = byKey.get(key);
     if (existing) {
       existing.attachments.push(material);

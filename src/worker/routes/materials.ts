@@ -233,8 +233,10 @@ materialRoutes.get('/api/materials', async (c) => {
 // page of posts at a time (Jim, 27 Dec 2026: never ship every
 // material to the phone just to filter the feed there). Cursor
 // is "<newest created_at>|<newest attachment id>" of the last
-// post on the previous page; older uploads without a post each
-// count as their own one-attachment post.
+// post on the previous page. Only post-form uploads appear in
+// the feed (Jim, 27 Dec 2026): direct course-list uploads and
+// older materials without a post stay in the course list only,
+// so adding directly can stay anonymous.
 materialRoutes.get('/api/materials/feed', async (c) => {
     await ensureMaterialsSchema(c.env.gpa_db);
     const codes = [...new Set((c.req.query('courses') ?? '').split(',')
@@ -246,8 +248,8 @@ materialRoutes.get('/api/materials/feed', async (c) => {
     const cursorId = Number(cursor[1]) || 0;
     const marks = codes.map(() => '?').join(',');
     const groups = await c.env.gpa_db.prepare(
-        `SELECT COALESCE(post_id, -id) AS gkey, MAX(created_at) AS mc, MAX(id) AS mid
-         FROM course_materials WHERE UPPER(course_id) IN (${marks})
+        `SELECT post_id AS gkey, MAX(created_at) AS mc, MAX(id) AS mid
+         FROM course_materials WHERE post_id IS NOT NULL AND UPPER(course_id) IN (${marks})
          GROUP BY gkey
          ${cursorAt ? 'HAVING mc < ? OR (mc = ? AND mid < ?)' : ''}
          ORDER BY mc DESC, mid DESC LIMIT ?`,
@@ -259,19 +261,19 @@ materialRoutes.get('/api/materials/feed', async (c) => {
     const keys = page.map((g) => g.gkey);
     const rows = await c.env.gpa_db.prepare(
         `${SELECT_WITH_COURSE}
-         WHERE COALESCE(m.post_id, -m.id) IN (${keys.map(() => '?').join(',')})
+         WHERE m.post_id IN (${keys.map(() => '?').join(',')})
          ORDER BY m.id ASC`,
     ).bind(...keys).all<MaterialRow>();
     const byKey = new Map<number, ReturnType<typeof summary>[]>();
     for (const row of rows.results ?? []) {
-        const key = row.post_id ?? -row.id;
+        const key = row.post_id as number;
         byKey.set(key, [...(byKey.get(key) ?? []), summary(row)]);
     }
     const posts = page.map((g) => {
         const attachments = byKey.get(g.gkey) ?? [];
         const first = attachments[0];
         return {
-            key: g.gkey > 0 ? `post-${g.gkey}` : `material-${-g.gkey}`,
+            key: `post-${g.gkey}`,
             courseCode: first?.courseCode ?? '', courseName: first?.courseName ?? '',
             kind: first?.kind ?? 'slides', caption: first?.caption ?? null,
             teacherName: first?.teacherName ?? null,

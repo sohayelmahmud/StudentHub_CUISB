@@ -65,7 +65,20 @@ export default function NotesPage({
   const canBookmark = Boolean(userId);
   const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
   const [savedRows, setSavedRows] = useState<Material[]>([]);
-  const [view, setView] = useState<'feed' | 'courses' | 'saved' | 'recent'>('feed');
+  const [view, setView] = useState<'feed' | 'courses' | 'saved' | 'recent'>(
+    () => (params.get('view') === 'courses' ? 'courses' : 'feed'));
+  // Feed -> courses is a real history entry (Jim, 27 Dec 2026):
+  // phone back from the course list returns to the feed, and
+  // back from a course returns to the course list, never out
+  // to the previous tab.
+  const prevViewParamRef = useRef(params.get('view'));
+  useEffect(() => {
+    const viewParam = new URLSearchParams(location.search).get('view');
+    if (viewParam !== prevViewParamRef.current) {
+      prevViewParamRef.current = viewParam;
+      if (!courseParam) setView(viewParam === 'courses' ? 'courses' : 'feed');
+    }
+  }, [location.search, courseParam]);
   // Feed pages come from the server (own courses only, 10 posts
   // at a time, lazy on scroll) — never every material (Jim,
   // 27 Dec 2026). Course counts are a separate aggregate.
@@ -485,13 +498,17 @@ export default function NotesPage({
           {/* Thumb-reachable Courses pill; slides down with the
               navbar when it hides, back up when it returns
               (Jim, 27 Dec 2026). */}
-          <button type="button" onClick={() => setView('courses')}
+          {!openMaterial && !postOpen && (
+          <button type="button" onClick={() => navigate('/?tab=notes&view=courses', {
+            state: { activeTab: 'Notes', pairLevel: 1, seeded: true },
+          })}
             className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#26334d] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
             style={{ minHeight: 0, bottom: navHidden
               ? 'calc(env(safe-area-inset-bottom) + 20px)'
               : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
             Courses <Icon name="chevron" className="h-4 w-4" />
           </button>
+          )}
           {feed.length === 0 ? (
             <p className="py-8 text-center text-sm text-[#667085]">
               Nothing new in your courses yet.
@@ -551,7 +568,7 @@ export default function NotesPage({
         <section className="mb-4">
           <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2">
-              <button type="button" aria-label="Back to feed" onClick={() => setView('feed')}
+              <button type="button" aria-label="Back to feed" onClick={() => navigate(-1)}
                 className="flex h-7 w-7 items-center justify-center text-[#16336d]" style={{ minHeight: 28, minWidth: 28 }}>
                 <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
               </button>
@@ -655,7 +672,6 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
   onBookmark?: () => void;
   onOpen: (material: Material) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const name = post.uploaderName ?? 'StudentHub';
   const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
   const subline = (material: Material): string => {
@@ -677,20 +693,7 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
           <span className="block truncate text-[15.5px] font-bold leading-normal text-[#16233f]">{name}</span>
           <span className="block text-[12.5px] leading-normal text-[#7a879c]">{relativeTime(post.createdAt)}</span>
         </span>
-        <button type="button" aria-label="Post options" aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-          className="shrink-0 px-1 text-lg leading-none tracking-[1px] text-[#93a1b8]" style={{ minHeight: 0, minWidth: 0 }}>
-          •••
-        </button>
       </div>
-      {menuOpen && onBookmark && (
-        <div className="absolute right-0 top-12 z-30 overflow-hidden rounded-xl border border-[rgba(160,175,200,0.4)] bg-white shadow-[0_10px_28px_rgba(30,50,90,0.16)]">
-          <button type="button" onClick={() => { setMenuOpen(false); onBookmark(); }}
-            className="block w-full px-4 py-2.5 text-left text-sm font-semibold text-[#26334d]" style={{ minHeight: 0 }}>
-            {bookmarked ? 'Remove from Saved' : 'Save post'}
-          </button>
-        </div>
-      )}
       {post.caption && (
         <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#1c2a47]">{post.caption}</p>
       )}
@@ -969,7 +972,7 @@ function CourseMaterials({
           <button
             type="button"
             onClick={() => setPostOpen(true)}
-            className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]"
+            className="ml-auto shrink-0 rounded-full bg-[#0a2a6b] px-[19px] py-2.5 text-[14.5px] font-extrabold text-white shadow-[0_6px_16px_rgba(10,42,107,0.25)] transition hover:bg-[#102958]"
             style={{ minHeight: 0 }}
           >
             {activeEntry.addLabel}
