@@ -476,7 +476,7 @@ export default function NotesPage({
             )}
             {canManage && (
               <button type="button" onClick={() => setPostOpen(true)}
-                className="ml-1 shrink-0 rounded-full bg-[#0a2a6b] px-[19px] py-2.5 text-[14.5px] font-extrabold text-white shadow-[0_6px_16px_rgba(10,42,107,0.25)]" style={{ minHeight: 0 }}>
+                className="ml-1 shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm" style={{ minHeight: 0 }}>
                 + Add
               </button>
             )}
@@ -972,7 +972,7 @@ function CourseMaterials({
           <button
             type="button"
             onClick={() => setPostOpen(true)}
-            className="ml-auto shrink-0 rounded-full bg-[#0a2a6b] px-[19px] py-2.5 text-[14.5px] font-extrabold text-white shadow-[0_6px_16px_rgba(10,42,107,0.25)] transition hover:bg-[#102958]"
+            className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]"
             style={{ minHeight: 0 }}
           >
             {activeEntry.addLabel}
