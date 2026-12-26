@@ -4,7 +4,7 @@ import {
   MATERIAL_KINDS, MATERIAL_SORTS, canManageMaterials, formatMaterialSize,
   materialCounts, materialIconName, materialIsOpenable, materialMeta, searchMaterials,
   feedPosts, searchNotesCourses, sortMaterials, validateMaterialInput,
-  type Material, type MaterialInputErrors, type MaterialKind, type MaterialSort,
+  type Material, type MaterialInputErrors, type MaterialKind, type MaterialPost, type MaterialSort,
 } from '@shared/materials';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
@@ -17,15 +17,15 @@ import ExpandableSearch from '../shared/ExpandableSearch';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
-  applyMaterialBookmarkToggle, createMaterial, deleteMaterial, fetchMaterials,
-  fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
+  applyMaterialBookmarkToggle, createMaterial, deleteMaterial, fetchCourseMaterials,
+  fetchFeedPage, fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadMaterialSort, loadPendingMaterialSaved,
   loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
   rememberRecentMaterial,
   saveCachedMaterials, saveMaterialSort, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
-  setSavedMaterial, updateMaterial,
+  setSavedMaterial, updateMaterial, type MaterialCourseCounts,
 } from './materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -66,6 +66,20 @@ export default function NotesPage({
   const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
   const [savedRows, setSavedRows] = useState<Material[]>([]);
   const [view, setView] = useState<'feed' | 'courses' | 'saved' | 'recent'>('feed');
+  // Feed pages come from the server (own courses only, 10 posts
+  // at a time, lazy on scroll) — never every material (Jim,
+  // 27 Dec 2026). Course counts are a separate aggregate.
+  const [feed, setFeed] = useState<MaterialPost[] | null>(null);
+  const [feedCursor, setFeedCursor] = useState<string | null>(null);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const feedSentinelRef = useRef<HTMLDivElement>(null);
+  const [counts, setCounts] = useState<MaterialCourseCounts[]>([]);
+  const [navHidden, setNavHidden] = useState(false);
+  useEffect(() => {
+    const onNav = (event: Event) => setNavHidden(Boolean((event as CustomEvent).detail));
+    window.addEventListener('studenthub-nav-hidden', onNav);
+    return () => window.removeEventListener('studenthub-nav-hidden', onNav);
+  }, []);
   const [postOpen, setPostOpen] = useState(false);
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -140,33 +154,78 @@ export default function NotesPage({
     window.setTimeout(() => setToast(''), 1800);
   };
 
+  const myCodesKey = myCourses.map((course) => course.code.toUpperCase()).join(',');
   useEffect(() => {
-    setMaterials(loadCachedMaterials(userId));
     setRecents(loadRecentMaterials(userId));
     let cancelled = false;
     const refresh = () => {
-      void fetchMaterials(userId)
-        .then((list) => { if (!cancelled) { setMaterials(list); setLoadError(''); } })
-        .catch(() => {
-          if (!cancelled && !loadCachedMaterials(userId)) {
-            setMaterials([]);
-            setLoadError('Could not load notes. Check your connection and reopen.');
-          }
-        });
+      void fetchMaterialCounts().then((rows) => { if (!cancelled) setCounts(rows); })
+        .catch(() => { /* counts are a bonus until courses open */ });
+      if (!courseParam) {
+        setFeedLoading(true);
+        void fetchFeedPage(myCodesKey ? myCodesKey.split(',') : [], null)
+          .then((page) => {
+            if (cancelled) return;
+            setFeed(page.posts); setFeedCursor(page.nextCursor); setLoadError('');
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setFeed((prev) => prev ?? []);
+              setLoadError('Could not load notes. Check your connection and reopen.');
+            }
+          })
+          .finally(() => { if (!cancelled) setFeedLoading(false); });
+      } else if (courseParam === 'all') {
+        // All-courses page is the one place every material loads.
+        void fetch('/api/materials', { credentials: 'include' })
+          .then((r) => r.json() as Promise<{ materials?: Material[] }>).then((data) => {
+            if (!cancelled) setMaterials(Array.isArray(data.materials) ? data.materials : []);
+          }).catch(() => { if (!cancelled) setMaterials([]); });
+      } else {
+        void fetchCourseMaterials(courseParam.toUpperCase())
+          .then((rows) => { if (!cancelled) { setMaterials(rows); setLoadError(''); } })
+          .catch(() => {
+            if (!cancelled) {
+              const cached = (loadCachedMaterials(userId) ?? [])
+                .filter((m) => m.courseCode.toUpperCase() === courseParam.toUpperCase());
+              setMaterials(cached);
+              if (!cached.length) setLoadError('Could not load notes. Check your connection and reopen.');
+            }
+          });
+      }
       if (userId) {
         void fetchRecentMaterials(userId).then((serverRecents) => {
           if (cancelled || !serverRecents) return;
-          // Server recents win when signed in; mirror locally so
-          // the next open (or offline) shows them instantly.
           setRecents(serverRecents);
-          saveRecentMaterials(userId, serverRecents); // mirror is a bonus
+          saveRecentMaterials(userId, serverRecents);
         });
       }
     };
     refresh();
     window.addEventListener('online', refresh);
     return () => { cancelled = true; window.removeEventListener('online', refresh); };
-  }, [userId]);
+  }, [userId, courseParam, myCodesKey]);
+
+  // Lazy feed: next page when the sentinel nears the viewport.
+  useEffect(() => {
+    const node = feedSentinelRef.current;
+    if (!node || view !== 'feed' || !feedCursor || feedLoading) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      setFeedLoading(true);
+      void fetchFeedPage(myCodesKey ? myCodesKey.split(',') : [], feedCursor)
+        .then((page) => {
+          setFeed((prev) => [...(prev ?? []),
+            ...page.posts.filter((post) => !(prev ?? []).some((p) => p.key === post.key))]);
+          setFeedCursor(page.nextCursor);
+        })
+        .catch(() => { /* keep cursor; scrolling again retries */ })
+        .finally(() => setFeedLoading(false));
+    }, { rootMargin: '600px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [view, feedCursor, feedLoading, myCodesKey, feed?.length]);
 
   // While a PPT/PPTX is converting, poll the list so the row
   // flips to ready/failed without reopening the page.
@@ -175,9 +234,11 @@ export default function NotesPage({
   useEffect(() => {
     if (!hasConverting) return;
     const timer = window.setInterval(() => {
-      void fetchMaterials(userId)
-        .then((list) => setMaterials(list))
-        .catch(() => { /* keep showing converting */ });
+      if (courseParam && courseParam !== 'all') {
+        void fetchCourseMaterials(courseParam.toUpperCase())
+          .then((rows) => setMaterials(rows))
+          .catch(() => { /* keep showing converting */ });
+      }
     }, 5000);
     return () => window.clearInterval(timer);
   }, [hasConverting, userId]);
@@ -200,15 +261,11 @@ export default function NotesPage({
   const list = materials ?? [];
   const otherCourses = useMemo(() => {
     const mine = new Set(myCourses.map((course) => course.code.toUpperCase()));
-    const seen = new Map<string, NotesCourse>();
-    for (const material of materials ?? []) {
-      const code = material.courseCode.toUpperCase();
-      if (!mine.has(code) && !seen.has(code)) {
-        seen.set(code, { code, name: material.courseName });
-      }
-    }
-    return [...seen.values()].sort((a, b) => a.code.localeCompare(b.code));
-  }, [materials, myCourses]);
+    return counts.filter((row) => !mine.has(row.code))
+      .map((row) => ({ code: row.code, name: row.name }));
+  }, [counts, myCourses]);
+  const countsByCode = useMemo(
+    () => new Map(counts.map((row) => [row.code, row])), [counts]);
   // All-courses search includes my own courses too (Jim, 25 Dec
   // 2026: typing "oop" showed No matching courses because CSC241
   // was excluded). No query keeps the old list: other courses
@@ -216,14 +273,14 @@ export default function NotesPage({
   // Default list is own courses with materials only, like
   // Past Papers (Jim, 25 Dec 2026): empty course cards waste
   // space. All toggle searches every course.
-  const myWithMaterials = myCourses.filter((course) => list.some(
-    (material) => material.courseCode.toUpperCase() === course.code.toUpperCase(),
-  ));
+  const myWithMaterials = myCourses.filter(
+    (course) => (countsByCode.get(course.code.toUpperCase())?.total ?? 0) > 0,
+  );
   const courseResults = courseQuery.trim()
     ? searchNotesCourses(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery)
     : otherCourses.map((course) => ({ ...course, mine: false }));
   // Saved shows every bookmark: union list, recents, server rows.
-  const savedMaterials = [...list, ...recents, ...savedRows]
+  const savedMaterials = [...list, ...(feed ?? []).flatMap((post) => post.attachments), ...recents, ...savedRows]
     .filter((material, index, all) => bookmarks.includes(material.id)
       && all.findIndex((other) => other.id === material.id) === index);
 
@@ -351,13 +408,12 @@ export default function NotesPage({
   }
 
   const courseCard = (course: NotesCourse & { mine?: boolean }) => {
-    const courseMaterials = list.filter(
-      (material) => material.courseCode.toUpperCase() === course.code.toUpperCase(),
-    );
-    const counts = materialCounts(courseMaterials);
+    const row = countsByCode.get(course.code.toUpperCase());
+    const courseCounts = row?.counts ?? { slides: 0, notes: 0, resources: 0 };
+    const total = row?.total ?? 0;
     const parts = MATERIAL_KINDS
-      .filter((entry) => counts[entry.kind] > 0)
-      .map((entry) => `${entry.label} ${counts[entry.kind]}`);
+      .filter((entry) => courseCounts[entry.kind] > 0)
+      .map((entry) => `${entry.label} ${courseCounts[entry.kind]}`);
     return (
       <Card key={course.code} flush className="overflow-hidden">
         <button
@@ -375,9 +431,9 @@ export default function NotesPage({
             </span>
             <span className="mt-0.5 block text-xs text-[#667085]">
               {course.mine ? 'Your course · ' : ''}
-              {courseMaterials.length === 0
+              {total === 0
                 ? 'No materials yet'
-                : `${courseMaterials.length} ${courseMaterials.length === 1 ? 'material' : 'materials'}${parts.length ? ` · ${parts.join(' · ')}` : ''}`}
+                : `${total} ${total === 1 ? 'material' : 'materials'}${parts.length ? ` · ${parts.join(' · ')}` : ''}`}
             </span>
           </span>
           <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#98a2b3]" />
@@ -422,51 +478,42 @@ export default function NotesPage({
           {toast}
         </p>
       )}
-      {materials === null && <Skeleton rows={4} card />}
+      {view === 'feed' && feed === null && <Skeleton rows={4} card />}
 
-      {view === 'feed' && materials !== null && (
+      {view === 'feed' && feed !== null && (
         <section className="mb-4 pb-16">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">NEW IN YOUR COURSES</h2>
-          {/* Thumb-reachable Courses pill above the navbar (Jim,
-              27 Dec 2026: top button was too far). */}
+          {/* Thumb-reachable Courses pill; slides down with the
+              navbar when it hides, back up when it returns
+              (Jim, 27 Dec 2026). */}
           <button type="button" onClick={() => setView('courses')}
-            className="fixed bottom-24 right-4 z-40 flex items-center gap-1 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_20px_rgba(22,51,109,0.35)]"
-            style={{ minHeight: 0 }}>
+            className="fixed right-4 z-40 flex items-center gap-1 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_20px_rgba(22,51,109,0.35)] transition-[bottom] duration-300"
+            style={{ minHeight: 0, bottom: navHidden
+              ? 'calc(env(safe-area-inset-bottom) + 20px)'
+              : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
             Courses <Icon name="chevron" className="h-4 w-4" />
           </button>
-          {feedPosts(list, myCourses.map((course) => course.code)).length === 0 ? (
-            <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
+          {feed.length === 0 ? (
+            <p className="py-8 text-center text-sm text-[#667085]">
               Nothing new in your courses yet.
             </p>
           ) : (
-            <div className="space-y-3">
-              {feedPosts(list, myCourses.map((course) => course.code)).map((post) => (
-                <article key={post.key} className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-3.5 shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#16336d] text-xs font-bold text-white">
-                      {(post.uploaderName ?? 'S').slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-[#172235]">{post.uploaderName ?? 'StudentHub'}</span>
-                      <span className="block text-xs text-[#667085]">
-                        {new Date(post.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                        {' · '}{post.courseCode} · {kindLabel(post.kind)}
-                        {post.teacherName ? ` · ${post.teacherName}` : ''}
-                      </span>
-                    </span>
-                  </div>
-                  {post.caption && <p className="mt-2.5 whitespace-pre-wrap text-sm text-[#172235]">{post.caption}</p>}
-                  <div className="mt-2 divide-y divide-[#eef2f8]">
-                    {post.attachments.map((material) => (
-                      <MaterialRow key={material.id} material={material}
-                        bookmarked={bookmarks.includes(material.id)}
-                        canManage={canManage}
-                        onBookmark={canBookmark ? () => handleBookmark(material) : undefined}
-                        onOpen={() => handleOpen(material, post.attachments)} />
-                    ))}
-                  </div>
-                </article>
+            <div>
+              {feed.map((post) => (
+                <FeedPost key={post.key} post={post}
+                  bookmarked={post.attachments.length > 0
+                    && post.attachments.every((m) => bookmarks.includes(m.id))}
+                  onBookmark={canBookmark ? () => {
+                    const all = post.attachments.every((m) => bookmarks.includes(m.id));
+                    for (const m of post.attachments) {
+                      if (bookmarks.includes(m.id) === all) handleBookmark(m);
+                    }
+                  } : undefined}
+                  onOpen={(material) => handleOpen(material, post.attachments)} />
               ))}
+              <div ref={feedSentinelRef} aria-hidden className="h-2" />
+              {feedLoading && feedCursor && (
+                <p className="py-3 text-center text-xs text-[#98a2b3]">Loading more…</p>
+              )}
             </div>
           )}
         </section>
@@ -517,8 +564,9 @@ export default function NotesPage({
                 <ExpandableSearch open={courseSearchOpen} value={courseQuery}
                   onOpenChange={setCourseSearchOpen} onChange={setCourseQuery}
                   placeholder="Search courses…" label="Search courses"
-                  expandedWidth="min(190px, calc(100vw - 235px))"
-                  className="absolute right-[132px] top-1/2 z-10 -translate-y-1/2" />
+                  expandedWidth="min(720px, calc(100vw - 40px))"
+                  className="absolute top-1/2 z-10 -translate-y-1/2"
+                  style={{ right: courseSearchOpen ? 0 : 132 }} />
               )}
               <span className="text-xs font-bold text-[#16336d]">All courses</span>
               <button
@@ -567,7 +615,9 @@ export default function NotesPage({
         <PostForm courses={myCourses} initialCourse={null} initialKind="slides"
           uploaderName={userName} onClose={() => setPostOpen(false)}
           onPosted={(posted) => {
-            applyList([...posted, ...list.filter((m) => !posted.some((p) => p.id === m.id))]);
+            setFeed((prev) => [...feedPosts(posted, myCourses.map((c) => c.code)),
+              ...(prev ?? []).filter((post) => !posted.some((m) => post.attachments.some((a) => a.id === m.id)))]);
+            void fetchMaterialCounts().then(setCounts).catch(() => {});
             setPostOpen(false);
             setToast('Posted');
             window.setTimeout(() => setToast(''), 1800);
@@ -577,6 +627,89 @@ export default function NotesPage({
     </main>
   );
 }
+
+const AVATAR_COLOURS = ['#16336d', '#0e7490', '#9a3412', '#166534', '#6d28d9', '#b45309'];
+function relativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (mins < 60) return mins <= 1 ? 'Just now' : `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+function attachmentTag(material: Material): string {
+  if (material.originalFormat) return material.originalFormat.toUpperCase();
+  if (material.hasFile) return 'PDF';
+  return 'LINK';
+}
+
+/** Light feed post, exactly the approved mock (Jim, 27 Dec
+ *  2026): no heavy card — avatar, name, caption, course line,
+ *  one light attachment box, Save underneath. */
+function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
+  post: MaterialPost;
+  bookmarked: boolean;
+  onBookmark?: () => void;
+  onOpen: (material: Material) => void;
+}) {
+  const name = post.uploaderName ?? 'StudentHub';
+  const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
+  return (
+    <article className="border-b border-[#e4e9f2] py-4 first:pt-1">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+          style={{ backgroundColor: colour }}>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[15px] font-bold leading-tight text-[#172235]">{name}</span>
+          <span className="block text-xs text-[#667085]">{relativeTime(post.createdAt)}</span>
+        </span>
+      </div>
+      {post.caption && (
+        <p className="mt-2.5 whitespace-pre-wrap text-[15px] leading-snug text-[#172235]">{post.caption}</p>
+      )}
+      <p className="mt-2 text-[13px] text-[#475467]">
+        <span className="font-bold text-[#16336d]">{post.courseCode}</span>
+        {' · '}{kindLabel(post.kind)}
+        {post.teacherName ? ` · ${post.teacherName}` : ''}
+      </p>
+      <div className="mt-2 overflow-hidden rounded-2xl border border-[#dbe4f2] bg-white/70">
+        {post.attachments.map((material, index) => (
+          <button key={material.id} type="button" onClick={() => onOpen(material)}
+            className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${index > 0 ? 'border-t border-[#eef2f8]' : ''}`}
+            style={{ minHeight: 0 }}>
+            <span className={`flex h-9 w-10 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold ${
+              attachmentTag(material) === 'PDF' ? 'bg-[#fef3c7] text-[#92400e]'
+                : attachmentTag(material) === 'LINK' ? 'bg-[#dcfce7] text-[#166534]'
+                  : 'bg-[#e3ecfb] text-[#16336d]'}`}>
+              {attachmentTag(material)}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-[#172235]">{material.title}</span>
+              <span className="block truncate text-xs text-[#667085]">
+                {[material.details?.trim() || material.label?.trim() || null,
+                  materialMeta({ ...material, label: '' }) || null].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {onBookmark && (
+        <button type="button" onClick={onBookmark}
+          className={`mt-2 flex items-center gap-1.5 text-[13px] font-semibold ${bookmarked ? 'text-[#16336d]' : 'text-[#475467]'}`}
+          style={{ minHeight: 0 }}>
+          <Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} />
+          {bookmarked ? 'Saved' : 'Save'}
+        </button>
+      )}
+    </article>
+  );
+}
+
 
 function MaterialRow({
   material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete,
@@ -794,7 +927,7 @@ function CourseMaterials({
 
   return (
     <main className="notes-course-page">
-      <div className="flex items-center gap-3">
+      <div className="relative flex items-center gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -810,8 +943,9 @@ function CourseMaterials({
             onOpenChange={setSearchOpen} onChange={setQuery}
             placeholder={grouped ? 'Search all courses' : 'Search in this course'}
             label={grouped ? 'Search all courses' : 'Search in this course'}
-            expandedWidth="min(240px, calc(100vw - 170px))"
-            className={canAdd ? 'absolute right-[118px] top-1/2 z-10 -translate-y-1/2' : ''} />
+            expandedWidth="min(720px, calc(100vw - 40px))"
+            className="absolute top-1/2 z-10 -translate-y-1/2"
+            style={{ right: searchOpen ? 0 : canAdd ? 118 : 0 }} />
         {canAdd && (
           <button
             type="button"

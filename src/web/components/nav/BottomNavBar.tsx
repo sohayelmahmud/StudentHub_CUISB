@@ -38,6 +38,9 @@ export default function BottomNavBar({
   const onNotesFeed = new URLSearchParams(location.search).get('tab') === 'notes'
     && !new URLSearchParams(location.search).has('course');
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent('studenthub-nav-hidden', { detail: navHidden }));
+  }, [navHidden]);
+  useEffect(() => {
     if (!onNotesFeed) { setNavHidden(false); return; }
     lastScrollY.current = window.scrollY;
     const onScroll = () => {

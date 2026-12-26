@@ -210,9 +210,15 @@ materialRoutes.get('/api/materials', async (c) => {
             try { c.executionCtx.waitUntil(work); } catch { void work; }
         }
         { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
-        const rows = await c.env.gpa_db.prepare(
-            `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
-        ).all<MaterialRow>();
+        const course = cleanCourseId(c.req.query('course'));
+        const rows = course
+            ? await c.env.gpa_db.prepare(
+                `${SELECT_WITH_COURSE} WHERE UPPER(m.course_id) = ?
+                 ORDER BY m.kind, m.created_at DESC, m.id DESC`,
+            ).bind(course).all<MaterialRow>()
+            : await c.env.gpa_db.prepare(
+                `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
+            ).all<MaterialRow>();
         c.header('Cache-Control', 'public, max-age=60, s-maxage=60');
         return c.json({ materials: (rows.results ?? []).map(summary) });
     } catch {
@@ -220,6 +226,91 @@ materialRoutes.get('/api/materials', async (c) => {
         // same contract as the papers list.
         return c.json({ materials: [] });
     }
+});
+
+// GET /api/materials/feed?courses=CSC102,HUM120&limit=10&cursor=...
+// Feed loads server-side only the student's own courses, one
+// page of posts at a time (Jim, 27 Dec 2026: never ship every
+// material to the phone just to filter the feed there). Cursor
+// is "<newest created_at>|<newest attachment id>" of the last
+// post on the previous page; older uploads without a post each
+// count as their own one-attachment post.
+materialRoutes.get('/api/materials/feed', async (c) => {
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const codes = [...new Set((c.req.query('courses') ?? '').split(',')
+        .map((code) => cleanCourseId(code)).filter(Boolean))] as string[];
+    if (codes.length === 0) return c.json({ posts: [], nextCursor: null });
+    const limit = Math.min(20, Math.max(1, Number(c.req.query('limit')) || 10));
+    const cursor = (c.req.query('cursor') ?? '').split('|');
+    const cursorAt = cursor[0] && !Number.isNaN(Date.parse(cursor[0])) ? cursor[0] : null;
+    const cursorId = Number(cursor[1]) || 0;
+    const marks = codes.map(() => '?').join(',');
+    const groups = await c.env.gpa_db.prepare(
+        `SELECT COALESCE(post_id, -id) AS gkey, MAX(created_at) AS mc, MAX(id) AS mid
+         FROM course_materials WHERE UPPER(course_id) IN (${marks})
+         GROUP BY gkey
+         ${cursorAt ? 'HAVING mc < ? OR (mc = ? AND mid < ?)' : ''}
+         ORDER BY mc DESC, mid DESC LIMIT ?`,
+    ).bind(...codes, ...(cursorAt ? [cursorAt, cursorAt, cursorId] : []), limit + 1)
+        .all<{ gkey: number; mc: string; mid: number }>()
+        .catch(() => ({ results: [] as { gkey: number; mc: string; mid: number }[] }));
+    const page = (groups.results ?? []).slice(0, limit);
+    if (page.length === 0) return c.json({ posts: [], nextCursor: null });
+    const keys = page.map((g) => g.gkey);
+    const rows = await c.env.gpa_db.prepare(
+        `${SELECT_WITH_COURSE}
+         WHERE COALESCE(m.post_id, -m.id) IN (${keys.map(() => '?').join(',')})
+         ORDER BY m.id ASC`,
+    ).bind(...keys).all<MaterialRow>();
+    const byKey = new Map<number, ReturnType<typeof summary>[]>();
+    for (const row of rows.results ?? []) {
+        const key = row.post_id ?? -row.id;
+        byKey.set(key, [...(byKey.get(key) ?? []), summary(row)]);
+    }
+    const posts = page.map((g) => {
+        const attachments = byKey.get(g.gkey) ?? [];
+        const first = attachments[0];
+        return {
+            key: g.gkey > 0 ? `post-${g.gkey}` : `material-${-g.gkey}`,
+            courseCode: first?.courseCode ?? '', courseName: first?.courseName ?? '',
+            kind: first?.kind ?? 'slides', caption: first?.caption ?? null,
+            teacherName: first?.teacherName ?? null,
+            uploaderName: first?.uploaderName ?? null,
+            createdAt: g.mc, attachments,
+        };
+    }).filter((post) => post.attachments.length > 0);
+    const last = page[page.length - 1];
+    return c.json({
+        posts,
+        nextCursor: (groups.results ?? []).length > limit
+            ? `${last.mc}|${last.mid}` : null,
+    });
+});
+
+// GET /api/materials/counts -> per-course totals by kind, so the
+// course list never needs every material row just for counts.
+materialRoutes.get('/api/materials/counts', async (c) => {
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT m.course_id, m.kind, COUNT(*) AS c, MAX(p.name) AS course_name
+         FROM course_materials m
+         LEFT JOIN preset_courses p ON p.code = m.course_id
+         GROUP BY m.course_id, m.kind`,
+    ).all<{ course_id: string; kind: MaterialKind; c: number; course_name: string | null }>()
+        .catch(() => ({ results: [] as { course_id: string; kind: MaterialKind; c: number; course_name: string | null }[] }));
+    const byCode = new Map<string, { code: string; name: string; total: number;
+        counts: Record<MaterialKind, number> }>();
+    for (const row of rows.results ?? []) {
+        const code = row.course_id.toUpperCase();
+        const entry = byCode.get(code) ?? {
+            code, name: row.course_name ?? catalogueNames.get(code) ?? code,
+            total: 0, counts: { slides: 0, notes: 0, resources: 0 },
+        };
+        entry.counts[row.kind] = row.c;
+        entry.total += row.c;
+        byCode.set(code, entry);
+    }
+    return c.json({ courses: [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code)) });
 });
 
 // GET /api/materials/recents -> latest 10 opened, signed-in only.

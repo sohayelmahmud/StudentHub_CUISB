@@ -28,10 +28,10 @@ export default function ExpandableSearch({
   return (
     <div
       className={`expandable-search ${open ? 'is-open' : ''} ${className}`}
-      style={{ width: open ? expandedWidth : 36, ...style }}
+      style={{ width: open ? expandedWidth : 40, ...style }}
     >
-      <label className="notes-search flex h-9 items-center gap-1.5 overflow-hidden rounded-full px-2.5"
-        style={open ? { backgroundColor: 'var(--expandable-search-bg, #ffffff)', boxShadow: '0 2px 10px rgba(22,51,109,0.10)' } : undefined}>
+      <label className="notes-search flex h-11 items-center gap-1.5 overflow-hidden rounded-full px-3"
+        style={open ? { backgroundColor: 'var(--expandable-search-bg, #ffffff)' } : undefined}>
         <button
           type="button" aria-label={label} aria-expanded={open}
           onClick={() => { if (!open) onOpenChange(true); else inputRef.current?.focus(); }}

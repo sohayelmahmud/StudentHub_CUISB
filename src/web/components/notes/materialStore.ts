@@ -1,6 +1,6 @@
 import {
   DEFAULT_MATERIAL_SORT, isMaterialSort,
-  type Material, type MaterialKind, type MaterialSort,
+  type Material, type MaterialKind, type MaterialPost, type MaterialSort,
 } from '@shared/materials';
 import type { PendingSaved } from '@shared/savedPapers';
 import { ownerScopedKey } from '@shared/accountScope';
@@ -301,4 +301,38 @@ export async function createMaterialPost(draft: {
   const data = await response.json() as { post?: { id: number } };
   if (!data.post?.id) throw new Error('Could not post. Try again.');
   return data.post.id;
+}
+
+export interface MaterialCourseCounts {
+  code: string; name: string; total: number;
+  counts: Record<MaterialKind, number>;
+}
+
+/** One feed page: server filters to my courses and paginates,
+ *  so the phone never downloads every material (27 Dec 2026). */
+export async function fetchFeedPage(
+  courseCodes: string[], cursor: string | null,
+): Promise<{ posts: MaterialPost[]; nextCursor: string | null }> {
+  const params = new URLSearchParams({ courses: courseCodes.join(','), limit: '10' });
+  if (cursor) params.set('cursor', cursor);
+  const response = await fetch(`/api/materials/feed?${params}`, { credentials: 'include' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
+  const data = await response.json() as { posts?: MaterialPost[]; nextCursor?: string | null };
+  return { posts: Array.isArray(data.posts) ? data.posts : [], nextCursor: data.nextCursor ?? null };
+}
+
+export async function fetchMaterialCounts(): Promise<MaterialCourseCounts[]> {
+  const response = await fetch('/api/materials/counts', { credentials: 'include' });
+  if (!response.ok) return [];
+  const data = await response.json() as { courses?: MaterialCourseCounts[] };
+  return Array.isArray(data.courses) ? data.courses : [];
+}
+
+/** Course page loads only that course's materials. */
+export async function fetchCourseMaterials(courseCode: string): Promise<Material[]> {
+  const response = await fetch(`/api/materials?course=${encodeURIComponent(courseCode)}`,
+    { credentials: 'include' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
+  const data = await response.json() as { materials?: Material[] };
+  return Array.isArray(data.materials) ? data.materials : [];
 }

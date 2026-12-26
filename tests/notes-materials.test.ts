@@ -128,7 +128,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v107/);
+  assert.match(sw, /studenthub-shell-v108/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -254,7 +254,7 @@ test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
   assert.match(page, /saveRecentMaterials\(userId, serverRecents\)/);
   assert.match(store, /export function saveRecentMaterials[\s\S]*?ownerScopedKey\(RECENT_KEY, ownerId\)/);
   assert.doesNotMatch(page, /eslint-disable/);
-  assert.match(page, /\}, \[materials, myCourses\]\);/);
+  assert.match(page, /\}, \[counts, myCourses\]\);/);
 
   // Resource edit validation: clearing the only link is caught
   // in-form; a PDF resource may switch, a chosen PDF may replace.

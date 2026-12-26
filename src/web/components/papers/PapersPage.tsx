@@ -547,8 +547,9 @@ export default function PapersPage({
                 <ExpandableSearch open={courseSearchOpen} value={courseQuery}
                   onOpenChange={setCourseSearchOpen} onChange={setCourseQuery}
                   placeholder="Search courses…" label="Search courses"
-                  expandedWidth="min(190px, calc(100vw - 235px))"
-                  className="absolute right-[132px] top-1/2 z-10 -translate-y-1/2" />
+                  expandedWidth="min(720px, calc(100vw - 40px))"
+                  className="absolute top-1/2 z-10 -translate-y-1/2"
+                  style={{ right: courseSearchOpen ? 0 : 132 }} />
               )}
               <span className="text-xs font-bold text-[#16336d]">All courses</span>
               <button
