@@ -28,4 +28,28 @@ test('permanent off takes effect next day, not on the off date', () => {
   assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-27'), false);
   assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-28'), true);
   assert.equal(allClassesPermanentlyOffBefore([], ex, '2026-12-28'), false);
+  // Hybrid/undated slots get no bulk classes-off row, so they must
+  // not block the hero exam switch (Jim, 28 Dec 2026).
+  const hybrid = { id: 'h1', course_code: 'HUM162', day_of_week: '', start_time: '', end_time: '', room: 'Hybrid', slot_type: 'Hybrid' };
+  const online = { id: 'o1', course_code: 'HUM120', day_of_week: '', start_time: '', end_time: '', room: '', slot_type: 'online' };
+  assert.equal(allClassesPermanentlyOffBefore([slot, hybrid, online], ex, '2026-12-27'), false);
+  assert.equal(allClassesPermanentlyOffBefore([slot, hybrid, online], ex, '2026-12-28'), true);
+  assert.equal(allClassesPermanentlyOffBefore([hybrid, online], ex, '2026-12-28'), false);
+  const uncovered = { ...slot, id: 's2', course_code: 'CSC102' };
+  assert.equal(allClassesPermanentlyOffBefore([slot, uncovered, hybrid], ex, '2026-12-28'), false);
+});
+
+import { examGapLabel } from '../src/shared/studyPlan.ts';
+
+test('exam gap counts full free days between exams', () => {
+  assert.equal(examGapLabel('2026-12-31', '2027-01-02'), '1 day gap');
+  assert.equal(examGapLabel('2027-01-02', '2027-01-05'), '2 days gap');
+  assert.equal(examGapLabel('2027-01-05', '2027-01-06'), 'No gap');
+  assert.equal(examGapLabel('2027-01-05', '2027-01-05'), 'Same day');
+  const card = read('src/web/components/exams/ExamCard.tsx');
+  assert.match(card, /examGapLabel\(previousExam\.date, exam\.date\)/);
+  assert.match(card, /flex w-\[76px\] shrink-0 flex-col/);
+  assert.match(card, /mt-auto block pt-1 text-\[10px\]/);
+  assert.match(card, /whitespace-nowrap/);
+  assert.match(read('src/web/index.css'), /font-variant-numeric: tabular-nums/);
 });

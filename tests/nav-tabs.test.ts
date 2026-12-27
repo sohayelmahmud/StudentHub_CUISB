@@ -451,7 +451,9 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   const you = readFileSync(new URL('../src/web/components/you/YouTab.tsx', import.meta.url), 'utf8');
   const menu = readFileSync(new URL('../src/web/components/nav/GridMenu.tsx', import.meta.url), 'utf8');
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
-  assert.match(today, /grid-cols-\[36px_1fr_36px\]/);
+  assert.match(today, /grid-cols-\[36px_1fr_36px_36px\]/);
+  assert.match(today, /pl-1 pr-2 text-left/);
+  assert.match(today, /<ThemeToggle \/>/);
   assert.match(today, /<GridMenu userId=\{userId\} \/>/);
   assert.doesNotMatch(today, /GPA Calculator|to="\/gpa"/);
   assert.doesNotMatch(you, /GPA calculator|to="\/gpa"/);
@@ -459,7 +461,7 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   assert.match(menu, /picker-overlay absolute left-0 top-11/);
   assert.doesNotMatch(menu, />Favourites</);
   assert.match(menu, /name="star"/);
-  assert.match(menu, /Dark mode|Light mode/);
+  assert.doesNotMatch(menu, /Dark mode|Light mode/);
   assert.match(menu, /Notifications/);
   assert.match(menu, />More features</);
   assert.doesNotMatch(menu, /New Features|grid-cols-3|featureTile/);
@@ -476,11 +478,11 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   assert.doesNotMatch(menu, /w-\[248px\]/);
   assert.match(menu, /featuresOpenRef/);
   assert.match(menu, /Settings/);
-  // Section order (Jim, 22 Dec): Dark, Notifications top; starred
+  // Section order: Notifications top; starred
   // rows then More features middle; Settings last section. (The
   // nested list markup sits before the main sections in source,
   // so order is checked on the main-menu markers only.)
-  const order = ["'Dark mode'", '>Notifications<', 'sections.favourites.map', 'setFeaturesOpen(true)', '>Settings<']
+  const order = ['>Notifications<', 'sections.favourites.map', 'setFeaturesOpen(true)', '>Settings<']
     .map((marker) => menu.indexOf(marker));
   assert.ok(order.every((i) => i >= 0), 'all grid menu sections present');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'grid menu section order');

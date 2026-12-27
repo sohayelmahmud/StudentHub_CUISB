@@ -67,6 +67,15 @@ export function diffDays(a: string, b: string): number {
   return Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
 }
 
+/** Full free days between two exams: same day, no gap (next day),
+ *  or N days gap. Jim, 28 Dec 2026. */
+export function examGapLabel(previousDate: string, date: string): string {
+  const free = diffDays(previousDate, date) - 1;
+  if (free < 0) return 'Same day';
+  if (free === 0) return 'No gap';
+  return free === 1 ? '1 day gap' : `${free} days gap`;
+}
+
 export function weekdayOf(dateOnly: string): number {
   return new Date(toUtc(dateOnly)).getUTCDay();
 }
