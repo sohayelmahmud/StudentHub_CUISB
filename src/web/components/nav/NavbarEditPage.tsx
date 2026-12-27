@@ -18,9 +18,12 @@ const SLOT_LABEL: Record<MainNavTab, string> = {
   Today: 'Home', Timetable: 'Calendar', Tasks: 'Tasks', Papers: 'Papers', Gpa: 'GPA',
 };
 
-export default function NavbarEditPage({ userId, onClose }: {
+export default function NavbarEditPage({ userId, onClose, reuseHistoryEntry = false }: {
   userId?: string | null;
   onClose: () => void;
+  // Opened from the Explore menu: its history trap entry is
+  // already on top, so reuse it instead of pushing another.
+  reuseHistoryEntry?: boolean;
 }) {
   const [pref, setPref] = useState<NavbarPreference>(() => loadNavbarPreference(userId));
   const dragRef = useRef<{ name: MainNavTab; startY: number } | null>(null);
@@ -32,12 +35,14 @@ export default function NavbarEditPage({ userId, onClose }: {
   const applyAndClose = () => {
     saveNavbarPreference(userId, pref);
     if (userId) void syncNavbarPreference(userId, pref).catch(() => {});
-    onClose();
+    // Pop the edit entry; the popstate handler closes the page,
+    // landing back on Home with no dead entry left behind.
+    window.history.back();
   };
   // Browser/phone back returns Home (underneath), never exits:
   // push one history entry for the edit page, pop closes it.
   useEffect(() => {
-    window.history.pushState({ navbarEdit: true }, '');
+    if (!reuseHistoryEntry) window.history.pushState({ navbarEdit: true }, '');
     const onPop = () => onClose();
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -67,7 +72,7 @@ export default function NavbarEditPage({ userId, onClose }: {
     <div className="navbar-edit-page fixed inset-0 z-[70] overflow-y-auto">
       <div className="mx-auto w-full max-w-md px-5 pb-32 pt-3">
         <header className="flex items-center gap-2">
-          <button type="button" aria-label="Back" onClick={onClose}
+          <button type="button" aria-label="Back" onClick={() => window.history.back()}
             className="flex h-9 w-9 items-center justify-center text-[#16336d]">
             <Icon name="chevron-left" className="h-5 w-5" />
           </button>

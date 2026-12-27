@@ -1,10 +1,20 @@
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const APP_UPDATED = 'December 2026';
 export const GITHUB_REPO_URL = 'https://github.com/sohayelmahmud/StudentHub_CUISB';
 
 export type ReleaseNotes = { version: string; date: string; bullets: string[] };
 
 export const WHATS_NEW: ReleaseNotes[] = [
+  {
+    version: '1.2.0',
+    date: 'December 2026',
+    bullets: [
+      'Course Notes: slides, notes and resources by course',
+      'Home Feed with document and link posts',
+      'Edit navbar: reorder, hide slots, choose defaults',
+      'Faster start: Home first, then background loading',
+    ],
+  },
   {
     version: '1.1.0',
     date: 'December 2026',

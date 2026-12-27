@@ -43,6 +43,17 @@ test('navbar edit wiring: Explore above Settings, pref in user_preferences', () 
   assert.ok(grid.indexOf('Edit navbar') < grid.indexOf('>Settings<') || grid.indexOf('Edit navbar') < grid.lastIndexOf('Settings'));
   assert.match(grid, /unmarkedNavPages\(navbarPref\)/);
   assert.match(grid, /NavbarEditPage/);
+  // Opening edit hands over the menu trap entry; a history.back()
+  // on close would pop and instantly close the edit page.
+  assert.match(grid, /trapActive\.current = false;[\s\S]*setEditNavbarOpen\(true\)/);
+  assert.match(grid, /reuseHistoryEntry/);
+  const edit = readFileSync(new URL('../src/web/components/nav/NavbarEditPage.tsx', import.meta.url), 'utf8');
+  assert.match(edit, /if \(!reuseHistoryEntry\) window\.history\.pushState/);
+  // Width shrinks per unmarked slot on a 390px phone: 4 slots
+  // must come out under the 366px full-width cap.
+  assert.match(nav, /order\.length \* 60 \+ 68/);
+  assert.ok(4 * 60 + 68 < 390 - 24);
+  assert.ok(5 * 60 + 68 >= 390 - 24);
 });
 
 test('navbar preference: mark/unmark, reorder, defaults, one stays', () => {

@@ -15,10 +15,15 @@ test('cache-type owner only, validates type/action', async () => {
   const ok=await call(appAs('owner@x.test'),{type:'slides',action:'delete'});
   assert.equal(ok.status,200); assert.deepEqual(await ok.json(),{done:0,remaining:0});
 });
-test('cache page has max upload + KV by type warm/delete', () => {
+test('storage page has max upload + Save + KV by type warm/delete; cache page does not', () => {
   const owner=readFileSync(new URL('../src/web/components/you/OwnerSection.tsx',import.meta.url),'utf8');
-  assert.match(owner,/KV max file \(MB\)/); assert.match(owner,/B2 max upload \(MB\)/); assert.match(owner,/KV by type/);
-  assert.match(owner,/Warm KV/); assert.match(owner,/Delete KV/);
+  // Jim, 27 Dec 2026: these moved from Cache settings to Storage.
+  const storage=owner.slice(owner.indexOf("{page === 'storage'"),owner.indexOf("{page === 'converters'"));
+  const cache=owner.slice(owner.indexOf("{page === 'cache'"),owner.indexOf("{page === 'email'"));
+  for (const needle of [/KV max file \(MB\)/,/B2 max upload \(MB\)/,/Save storage settings/,/KV by type/,/Warm KV/,/Delete KV/]) {
+    assert.match(storage,needle); assert.doesNotMatch(cache,needle);
+  }
+  assert.match(cache,/Save cache settings/);
   const route=readFileSync(new URL('../src/worker/routes/owner.ts',import.meta.url),'utf8');
   // Legacy KV-original papers never selected for delete.
   assert.match(route,/storage_provider='b2'/);

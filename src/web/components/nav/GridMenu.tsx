@@ -258,7 +258,14 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
             <div className="mt-3">
               <button
                 type="button" className={row}
-                onClick={() => { close(); setEditNavbarOpen(true); }}
+                onClick={() => {
+                  // Hand the menu's history trap entry to the edit
+                  // page: closing must not history.back() here, or
+                  // that pop immediately closes the page just opened.
+                  trapActive.current = false;
+                  close();
+                  setEditNavbarOpen(true);
+                }}
               >
                 <Icon name="sliders" className="h-[22px] w-[22px] shrink-0" />
                 <span className="whitespace-nowrap">Edit navbar</span>
@@ -280,7 +287,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
         </>
       )}
       {editNavbarOpen && (
-        <NavbarEditPage userId={userId} onClose={() => setEditNavbarOpen(false)} />
+        <NavbarEditPage userId={userId} reuseHistoryEntry onClose={() => setEditNavbarOpen(false)} />
       )}
       {toast && (
         <p role="status" className="fixed bottom-28 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow-lg">
