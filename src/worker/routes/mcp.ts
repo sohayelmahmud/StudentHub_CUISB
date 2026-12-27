@@ -360,6 +360,47 @@ function topicsOf(args: any, fallback: string[] = []): string[] {
     return fallback;
 }
 
+
+// ─── Notes & feed write helpers ───
+// File bytes arrive base64 in the tool arguments (MCP has no
+// multipart); they are re-packed as FormData so the material
+// routes run their own magic-byte, cap and owner checks.
+const materialKind = { type: 'string', enum: ['slides', 'notes', 'resources'] };
+const attachmentProps = {
+    title: str('Attachment title'),
+    label: str('Small label under the title (optional), e.g. By Yahya'),
+    details: str('Topic details (optional)'),
+    linkUrl: str('https link instead of a file (optional)'),
+    fileName: str('File name with extension: .pdf, or .ppt/.pptx for Slides (with fileBase64)'),
+    fileBase64: str('File contents, base64-encoded (with fileName)'),
+};
+const attachmentSchema = obj(attachmentProps, ['title']);
+
+function materialForm(args: any, extra: Record<string, unknown> = {}): FormData {
+    const form = new FormData();
+    const fields: Record<string, unknown> = { ...args, ...extra };
+    for (const key of ['courseCode', 'kind', 'title', 'label', 'details', 'linkUrl', 'postId']) {
+        const value = fields[key];
+        if (value !== undefined && value !== null && value !== '') {
+            form.set(key === 'courseCode' ? 'courseId' : key, String(value));
+        }
+    }
+    if (args?.fileBase64 !== undefined || args?.fileName !== undefined) {
+        const name = String(args?.fileName ?? '');
+        if (!/\.(pdf|ppt|pptx)$/i.test(name)) {
+            throw new ToolError('fileName must end in .pdf (or .ppt/.pptx for Slides)');
+        }
+        let bytes: Uint8Array;
+        try {
+            const binary = atob(String(args.fileBase64 ?? '').replace(/\s/g, ''));
+            bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+        } catch { throw new ToolError('fileBase64 is not valid base64'); }
+        if (bytes.length === 0) throw new ToolError('fileBase64 is empty');
+        form.set('file', new File([bytes], name));
+    }
+    return form;
+}
+
 const TOOLS: Tool[] = [
     {
         name: 'get_profile', scope: 'profile:read',
@@ -853,7 +894,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_materials', scope: 'notes:read',
-        description: 'Course materials (Slides, Notes, Resources) for all courses, optionally filtered by courseCode and/or kind. Metadata only, including details; open files in the app. Read-only: materials cannot be uploaded, edited or deleted through MCP.',
+        description: 'Course materials (Slides, Notes, Resources) for all courses, optionally filtered by courseCode and/or kind. Metadata only, including details and postId/caption/teacher for feed attachments; open files in the app.',
         inputSchema: obj({
             courseCode: str('Course code, e.g. CSC241 (optional)'),
             kind: { type: 'string', enum: ['slides', 'notes', 'resources'], description: 'Material kind (optional)' },
@@ -878,6 +919,142 @@ const TOOLS: Tool[] = [
             if (!material) throw new ToolError('Material not found', 404);
             return { material };
         },
+    },
+    {
+        name: 'list_feed_posts', scope: 'notes:read',
+        description: 'Feed posts for the given course codes, newest first, 10 at a time. Only post-form uploads appear in the feed; direct course uploads stay in the course list.',
+        inputSchema: obj({
+            courseCodes: { type: 'array', items: { type: 'string' }, description: 'e.g. ["CSC241","HUM120"]' },
+            limit: num('Posts per page, 1-20 (default 10)'),
+            cursor: str('nextCursor from the previous page (optional)'),
+        }, ['courseCodes']),
+        run: (ctx, args) => {
+            const codes = (Array.isArray(args.courseCodes) ? args.courseCodes : [])
+                .map((code: unknown) => String(code).trim().toUpperCase()).filter(Boolean);
+            if (!codes.length) throw new ToolError('Give at least one course code');
+            const query = new URLSearchParams({ courses: codes.join(',') });
+            if (args.limit !== undefined) query.set('limit', String(args.limit));
+            if (args.cursor) query.set('cursor', String(args.cursor));
+            return must(ctx, 'GET', `/api/materials/feed?${query}`);
+        },
+    },
+    {
+        name: 'list_saved_materials', scope: 'notes:read',
+        description: 'Materials you saved (bookmarked), newest first.',
+        inputSchema: obj({}),
+        run: (ctx) => must(ctx, 'GET', '/api/materials/saved'),
+    },
+    {
+        name: 'save_material', scope: 'notes:write',
+        description: 'Save or unsave (bookmark) a material for your account.',
+        inputSchema: obj({ id: num('Material id'), saved: { type: 'boolean', description: 'Default true' } }, ['id']),
+        run: (ctx, args) => must(ctx, 'POST', `/api/materials/${Number(args.id)}/save`,
+            { saved: args.saved !== false }),
+    },
+    {
+        name: 'list_material_teachers', scope: 'notes:write',
+        description: 'Teachers for the post form: your current teacher for the course first, then course-linked teachers. Owner only, like posting.',
+        inputSchema: obj({
+            courseCode: str('Course code, e.g. CSC241'),
+            query: str('Name search (optional)'),
+        }, ['courseCode']),
+        run: (ctx, args) => {
+            const query = new URLSearchParams({ course: String(args.courseCode).toUpperCase() });
+            if (args.query) query.set('q', String(args.query));
+            return must(ctx, 'GET', `/api/materials/teachers?${query}`);
+        },
+    },
+    {
+        name: 'upload_material', scope: 'notes:write',
+        description: 'Upload one material directly into a course list (no feed post, stays anonymous there). Slides: PDF/PPT/PPTX file; Notes: PDF; Resources: PDF or https link. Owner only. Give fileName+fileBase64, or linkUrl.',
+        inputSchema: obj({
+            courseCode: str('Course code, e.g. CSC241'), kind: materialKind, ...attachmentProps,
+        }, ['courseCode', 'kind', 'title']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/materials', materialForm(args)),
+    },
+    {
+        name: 'create_material_post', scope: 'notes:write',
+        description: 'Create a feed post with attachments (documents and/or links, each with its own title/label/details). Attachments also appear in the course list. Teacher: give teacherId from list_material_teachers, or a full teacherName (a new teacher is created and linked to the course). Owner only. If any attachment fails, the whole post is rolled back.',
+        inputSchema: obj({
+            courseCode: str('Course code, e.g. HUM120'), kind: materialKind,
+            caption: str('Post caption (optional)'),
+            teacherId: num('Existing teacher id (optional)'),
+            teacherName: str('Teacher full name (optional)'),
+            attachments: { type: 'array', items: attachmentSchema, description: 'At least one attachment' },
+        }, ['courseCode', 'kind', 'attachments']),
+        run: async (ctx, args) => {
+            const attachments = Array.isArray(args.attachments) ? args.attachments : [];
+            if (!attachments.length) throw new ToolError('Add at least one attachment');
+            const forms = attachments.map((a: any) =>
+                materialForm(a, { courseCode: args.courseCode, kind: args.kind }));
+            const created = await must(ctx, 'POST', '/api/material-posts', {
+                courseCode: args.courseCode, kind: args.kind, caption: args.caption,
+                teacherId: args.teacherId, teacherName: args.teacherName,
+            });
+            const postId = created.post.id;
+            const uploaded: unknown[] = [];
+            try {
+                for (const form of forms) {
+                    form.set('postId', String(postId));
+                    uploaded.push((await must(ctx, 'POST', '/api/materials', form)).material);
+                }
+            } catch (error) {
+                await ctx.call('DELETE', `/api/material-posts/${postId}?documents=1`).catch(() => null);
+                throw error;
+            }
+            return { post: created.post, attachments: uploaded };
+        },
+    },
+    {
+        name: 'update_material', scope: 'notes:write',
+        description: 'Edit a material: title, label, details, kind, course, link, or replace a Resources PDF (fileName+fileBase64). Omitted fields keep their value. Owner only.',
+        inputSchema: obj({
+            id: num('Material id'), courseCode: str('Course code'), kind: materialKind,
+            ...attachmentProps, title: str('New title (optional)'),
+        }, ['id']),
+        run: (ctx, args) => {
+            const path = `/api/materials/${Number(args.id)}`;
+            if (args.fileBase64 !== undefined || args.fileName !== undefined) {
+                return must(ctx, 'PATCH', path, materialForm(args));
+            }
+            const { id, fileName, fileBase64, ...body } = args;
+            return must(ctx, 'PATCH', path, body);
+        },
+    },
+    {
+        name: 'delete_material', scope: 'notes:write',
+        description: 'Delete a material and its file. Owner only.',
+        inputSchema: obj({ id: num('Material id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/materials/${Number(args.id)}`),
+    },
+    {
+        name: 'update_material_post', scope: 'notes:write',
+        description: 'Edit a feed post: caption, course, kind, teacher. Omitted fields keep their value. Owner only.',
+        inputSchema: obj({
+            id: num('Post id'), courseCode: str('Course code'), kind: materialKind,
+            caption: str('Post caption'), teacherId: num('Existing teacher id'),
+            teacherName: str('Teacher full name'),
+        }, ['id']),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'GET', '/api/materials');
+            const first = (data.materials ?? []).find((m: any) => m.postId === Number(args.id));
+            return must(ctx, 'PATCH', `/api/material-posts/${Number(args.id)}`, {
+                caption: args.caption ?? first?.caption ?? undefined,
+                courseCode: args.courseCode ?? first?.courseCode,
+                kind: args.kind ?? first?.kind,
+                teacherId: args.teacherId, teacherName: args.teacherName ?? first?.teacherName ?? undefined,
+            });
+        },
+    },
+    {
+        name: 'delete_material_post', scope: 'notes:write',
+        description: 'Delete a feed post. deleteDocuments=false (default) keeps its documents in the course list; true deletes them too. Owner only.',
+        inputSchema: obj({
+            id: num('Post id'),
+            deleteDocuments: { type: 'boolean', description: 'Default false' },
+        }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE',
+            `/api/material-posts/${Number(args.id)}${args.deleteDocuments ? '?documents=1' : ''}`),
     },
     // ─── CR tools (scope + appointment both required) ───
     {
@@ -1101,9 +1278,11 @@ mcpRoutes.post('/mcp', async (c) => {
                     headers: {
                         Authorization: `Bearer ${rawToken}`,
                         'x-studenthub-mcp-internal': mintInternalNonce(),
-                        ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
+                        ...(payload === undefined || payload instanceof FormData
+                            ? {} : { 'Content-Type': 'application/json' }),
                     },
-                    body: payload === undefined ? undefined : JSON.stringify(payload),
+                    body: payload === undefined ? undefined
+                        : payload instanceof FormData ? payload : JSON.stringify(payload),
                 });
                 const response = await dispatcher!(request, c.env);
                 const data = await response.json().catch(() => ({}));

@@ -105,9 +105,21 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
             : (method === 'PUT' || method === 'DELETE') && path.split('/').length === 4 && has('gpa:write');
     }
     if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) return has('papers:read');
-    // Notes materials are read-only over MCP: list/metadata only,
-    // no write scope exists and file bytes never leave via a token.
-    if (method === 'GET' && path === '/api/materials') return has('notes:read');
+    // Notes & feed (Jim, 27 Dec 2026): read scope lists materials,
+    // feed and saved; write scope uploads/posts/edits. The material
+    // routes themselves stay owner-only for upload/edit/delete, so
+    // a non-owner token with notes:write still cannot publish.
+    if (method === 'GET' && (path === '/api/materials' || path === '/api/materials/feed'
+        || path === '/api/materials/saved' || path === '/api/materials/counts')) {
+        return has('notes:read', 'notes:write');
+    }
+    if (method === 'GET' && path === '/api/materials/teachers') return has('notes:write');
+    if (method === 'POST' && (path === '/api/materials' || path === '/api/material-posts'
+        || /^\/api\/materials\/\d+\/save$/.test(path))) return has('notes:write');
+    if ((method === 'PATCH' || method === 'DELETE')
+        && (/^\/api\/materials\/\d+$/.test(path) || /^\/api\/material-posts\/\d+$/.test(path))) {
+        return has('notes:write');
+    }
     if (path === '/api/studenthub/cr/slots' || path.startsWith('/api/studenthub/cr/slots/')) return has('cr:timetable:write');
     if (path === '/api/studenthub/cr/exams') return has('cr:exams:write');
     if (path === '/api/studenthub/cr/makeup' || path.startsWith('/api/studenthub/cr/makeup/')) return has('cr:makeup:write');

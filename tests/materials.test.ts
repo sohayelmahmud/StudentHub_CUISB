@@ -435,10 +435,10 @@ test('recents trim to 10 and KV promotion at 3 distinct openers', async () => {
 
 // ─── MCP read-only notes scope ───────────────────────────────────
 
-test('MCP notes:read lists materials; no write scope or tools exist', async () => {
+test('MCP notes scopes: read lists, write uploads/posts (owner only)', async () => {
   assert.ok((MCP_SCOPE_IDS as string[]).includes('notes:read'));
-  assert.ok(!(MCP_SCOPE_IDS as string[]).includes('notes:write'));
-  assert.equal(parseMcpScopes(['notes:write']), null);
+  assert.ok((MCP_SCOPE_IDS as string[]).includes('notes:write'));
+  assert.deepEqual(parseMcpScopes(['notes:write']), ['notes:write']);
 
   const h = makeDb(); const env = envFor(h);
   const owner = addUser(h, 'owner');
@@ -450,12 +450,12 @@ test('MCP notes:read lists materials; no write scope or tools exist', async () =
     await upload(env, owner,
       { courseId: 'CSC102', kind: 'resources', title: 'Rosen', linkUrl: 'https://example.com' });
 
-    const addToken = async (id: string, scopes: string[]) => {
+    const addToken = async (id: string, scopes: string[], userId = stu.id) => {
       const token = `sh_mcp_${id.padEnd(32, 'x')}`;
       h.raw(
         `INSERT INTO mcp_tokens (id, user_id, name, token_hash, token_hint, scopes_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        id, stu.id, id, await hashMcpToken(token), token.slice(-4),
+        id, userId, id, await hashMcpToken(token), token.slice(-4),
         JSON.stringify(scopes), Date.now(),
       );
       return token;
@@ -472,7 +472,8 @@ test('MCP notes:read lists materials; no write scope or tools exist', async () =
     const names = list.result.tools.map((t: any) => t.name);
     assert.ok(names.includes('list_materials'));
     assert.ok(names.includes('get_material'));
-    assert.ok(!names.some((n: string) => /material/.test(n) && /create|update|delete|upload/.test(n)));
+    assert.ok(names.includes('list_feed_posts'));
+    assert.ok(!names.some((n: string) => /create|update|delete|upload|save_material/.test(n)), 'read scope sees no write tools');
 
     const call = await (await rpc(reader, 'tools/call', {
       name: 'list_materials', arguments: { courseCode: 'CSC241' },
@@ -494,6 +495,57 @@ test('MCP notes:read lists materials; no write scope or tools exist', async () =
       name: 'list_materials', arguments: {},
     })).json();
     assert.equal(denied.result.isError, true);
+
+    // Write scope: a non-owner token still cannot publish
+    // (routes are owner-only), the owner's token can post,
+    // upload, edit and delete.
+    const callTool = async (token: string, name: string, args: any) =>
+      (await (await rpc(token, 'tools/call', { name, arguments: args })).json()).result;
+    const stuWrite = await addToken('stuwrite', ['notes:read', 'notes:write']);
+    const stuPost = await callTool(stuWrite, 'create_material_post', {
+      courseCode: 'HUM120', kind: 'notes', caption: 'Nope',
+      attachments: [{ title: 'X', linkUrl: 'https://example.com/x' }],
+    });
+    assert.equal(stuPost.isError, true, 'non-owner cannot post via MCP');
+
+    const ownerWrite = await addToken('ownerwrite', ['notes:read', 'notes:write'], owner.id);
+    const post = await callTool(ownerWrite, 'create_material_post', {
+      courseCode: 'HUM120', kind: 'notes', caption: 'Terminal Notes',
+      teacherName: 'Mehmood Anwar',
+      attachments: [
+        { title: 'Short Questions', label: 'By Yahya', linkUrl: 'https://example.com/short' },
+        { title: 'Paper Pattern', fileName: 'pattern.pdf',
+          fileBase64: Buffer.from(PDF).toString('base64') },
+      ],
+    });
+    assert.equal(post.isError, undefined, JSON.stringify(post));
+    assert.equal(post.structuredContent.attachments.length, 2);
+    const postId = post.structuredContent.post.id;
+
+    const feed = await callTool(reader, 'list_feed_posts', { courseCodes: ['HUM120'] });
+    assert.equal(feed.structuredContent.posts.length, 1);
+    assert.equal(feed.structuredContent.posts[0].caption, 'Terminal Notes');
+    assert.equal(feed.structuredContent.posts[0].attachments.length, 2);
+
+    const direct = await callTool(ownerWrite, 'upload_material', {
+      courseCode: 'CSC102', kind: 'notes', title: 'Direct note',
+      fileName: 'direct.pdf', fileBase64: Buffer.from(PDF).toString('base64'),
+    });
+    assert.equal(direct.isError, undefined, JSON.stringify(direct));
+    assert.equal(direct.structuredContent.material.postId, null);
+
+    const edited = await callTool(ownerWrite, 'update_material_post',
+      { id: postId, caption: 'Terminal Notes v2' });
+    assert.equal(edited.isError, undefined, JSON.stringify(edited));
+    const feed2 = await callTool(reader, 'list_feed_posts', { courseCodes: ['HUM120'] });
+    assert.equal(feed2.structuredContent.posts[0].caption, 'Terminal Notes v2');
+    assert.equal(feed2.structuredContent.posts[0].courseCode, 'HUM120');
+
+    const removed = await callTool(ownerWrite, 'delete_material_post',
+      { id: postId, deleteDocuments: true });
+    assert.equal(removed.isError, undefined, JSON.stringify(removed));
+    const feed3 = await callTool(reader, 'list_feed_posts', { courseCodes: ['HUM120'] });
+    assert.equal(feed3.structuredContent.posts.length, 0);
   } finally { b2.restore(); }
 });
 
