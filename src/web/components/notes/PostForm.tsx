@@ -4,6 +4,7 @@ import {
   type Material, type MaterialKind,
 } from '@shared/materials';
 import { Icon } from '../shared';
+import { confirmDialog } from '../shared/ConfirmDialog';
 import {
   createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, updateMaterial, updateMaterialPost, type TeacherChoice,
 } from './materialStore';
@@ -45,9 +46,11 @@ export default function PostForm({
   const [kind, setKind] = useState<MaterialKind>(editPost?.kind ?? initialKind);
   const [caption, setCaption] = useState(editPost?.caption ?? '');
   const [teacher, setTeacher] = useState<TeacherChoice | null>(null);
-  const [newTeacher, setNewTeacher] = useState(editPost?.teacherName ?? '');
+  // One field beside the icon (Jim, 27 Dec 2026): type to search,
+  // or write a full name and it becomes a new teacher on post.
+  const [teacherText, setTeacherText] = useState(editPost?.teacherName ?? '');
   const [teacherOpen, setTeacherOpen] = useState(false);
-  const [teacherQuery, setTeacherQuery] = useState('');
+  const teacherBoxRef = useRef<HTMLDivElement>(null);
   const [teachers, setTeachers] = useState<TeacherChoice[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>(
     () => (editPost?.attachments ?? []).map((m) => ({
@@ -72,12 +75,21 @@ export default function PostForm({
     if (!teacherOpen) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void fetchTeachers(course, teacherQuery).then((list) => {
+      void fetchTeachers(course, teacher ? '' : teacherText).then((list) => {
         if (!cancelled) setTeachers(list);
       });
     }, 200);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [teacherOpen, course, teacherQuery]);
+  }, [teacherOpen, course, teacherText, teacher]);
+
+  useEffect(() => {
+    if (!teacherOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (!teacherBoxRef.current?.contains(event.target as Node)) setTeacherOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [teacherOpen]);
 
   const addFiles = (files: FileList | null) => {
     if (!files) return;
@@ -106,6 +118,12 @@ export default function PostForm({
         setError('Links must start with https://.'); return;
       }
     }
+    if (!teacher && teacherText.trim() && teacherText.trim() !== (editPost?.teacherName ?? '')) {
+      const ok = await confirmDialog(
+        `"${teacherText.trim()}" will be added as a new teacher and linked to this course.`,
+        { title: 'New teacher', confirmLabel: editPost ? 'Save' : 'Post' });
+      if (!ok) return;
+    }
     if (!navigator.onLine) { setError('You are offline. Nothing was posted.'); return; }
     setPosting(true); setError('');
     const posted: Material[] = [];
@@ -114,7 +132,7 @@ export default function PostForm({
         await updateMaterialPost(editPost.id, {
           caption, courseId: course, kind,
           teacherId: teacher?.id ?? null,
-          teacherName: teacher ? '' : newTeacher.trim(),
+          teacherName: teacher ? '' : teacherText.trim(),
         });
         const kept = new Set(attachments.map((a) => a.id).filter(Boolean));
         for (const old of editPost.attachments) {
@@ -149,7 +167,7 @@ export default function PostForm({
       const postId = await createMaterialPost({
         courseId: course, kind, caption,
         teacherId: teacher?.id ?? null,
-        teacherName: teacher ? '' : newTeacher.trim(),
+        teacherName: teacher ? '' : teacherText.trim(),
       });
       for (const attachment of attachments) {
         posted.push(await createMaterial({
@@ -213,36 +231,36 @@ export default function PostForm({
           </span>
         </div>
 
-        <button type="button" onClick={() => setTeacherOpen((open) => !open)}
-          className="flex w-full items-center gap-[9px] border-b border-[#e7e8e3] py-[13px] text-left text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-          <Icon name="users" className="h-[19px] w-[19px]" />
-          {teacher ? teacher.name : newTeacher.trim() ? newTeacher.trim() : 'Add teacher'}
-        </button>
-
-        {teacherOpen && (
-          <div className="border-b border-[#e7e8e3] py-3">
-            <input value={teacherQuery} onChange={(e) => setTeacherQuery(e.target.value)}
-              placeholder="Search teacher" aria-label="Search teacher"
-              className="post-input w-full bg-transparent py-2 text-sm text-[#172235] placeholder:text-[#98a2b3]" />
-            <div className="max-h-52 overflow-y-auto">
+        <div ref={teacherBoxRef} className="border-b border-[#e7e8e3]">
+          <div className="flex items-center gap-[9px] py-[13px] text-[#16336d]">
+            <Icon name="users" className="h-[19px] w-[19px] shrink-0" />
+            <input value={teacherText} aria-label="Add teacher" placeholder="Add teacher"
+              onFocus={() => setTeacherOpen(true)}
+              onChange={(e) => { setTeacherText(e.target.value); setTeacher(null); setTeacherOpen(true); }}
+              className="post-input min-w-0 flex-1 bg-transparent text-sm font-bold text-[#16336d] placeholder:font-bold placeholder:text-[#16336d]" />
+            {teacherText && (
+              <button type="button" aria-label="Clear teacher" style={{ minHeight: 0, minWidth: 0 }}
+                onClick={() => { setTeacherText(''); setTeacher(null); }}>
+                <Icon name="x" className="h-4 w-4 text-[#98a2b3]" />
+              </button>
+            )}
+          </div>
+          {teacherOpen && (
+            <div className="max-h-52 overflow-y-auto pb-2">
               {teachers.map((entry) => (
                 <button key={entry.id} type="button"
-                  onClick={() => { setTeacher(entry); setNewTeacher(''); setTeacherOpen(false); }}
+                  onClick={() => { setTeacher(entry); setTeacherText(entry.name); setTeacherOpen(false); }}
                   className="flex w-full items-center justify-between py-2 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
                   <span>{entry.name}</span>
                   {entry.linked && <span className="text-xs font-bold text-[#16336d]">This course</span>}
                 </button>
               ))}
-              {teachers.length === 0 && (
-                <p className="py-2 text-sm text-[#667085]">No teacher found. Write the full name below.</p>
+              {teachers.length === 0 && teacherText.trim() && (
+                <p className="py-2 text-sm text-[#667085]">No teacher found. Posting will add “{teacherText.trim()}” as a new teacher.</p>
               )}
             </div>
-            <input value={newTeacher}
-              onChange={(e) => { setNewTeacher(e.target.value); setTeacher(null); }}
-              placeholder="New teacher, full name only" aria-label="New teacher full name"
-              className="post-input w-full bg-transparent py-2 text-sm text-[#172235] placeholder:text-[#98a2b3]" />
-          </div>
-        )}
+          )}
+        </div>
 
         <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
           placeholder="Write a caption…" aria-label="Caption" rows={3}
