@@ -318,8 +318,12 @@ export default function PapersPage({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadMsg, setUploadMsg] = useState('');
   const [uploading, setUploading] = useState(false);
-  const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  // Staged only (Jim, 27 Dec 2026): selecting shows the files,
+  // nothing uploads until the final Upload click.
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const handleFiles = async () => {
+    const files = stagedFiles;
+    if (files.length === 0) return;
     setUploading(true);
     setUploadMsg('');
     try {
@@ -336,6 +340,7 @@ export default function PapersPage({
       setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
     } finally {
       setUploading(false);
+      setStagedFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -499,7 +504,7 @@ export default function PapersPage({
           {isAdmin && (
             <>
               <input ref={fileInputRef} id="papers-upload-input" type="file" accept="application/pdf" multiple className="peer sr-only"
-                onChange={(e) => void handleFiles(e.target.files)} />
+                onChange={(e) => { setStagedFiles(e.target.files ? [...e.target.files] : []); setUploadMsg(''); }} />
               <label htmlFor="papers-upload-input" aria-disabled={uploading}
                 onClick={() => { if (!uploading) setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).'); }}
                 className={`cursor-pointer shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:ring-2 peer-focus-visible:ring-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
@@ -512,6 +517,21 @@ export default function PapersPage({
       </header>
       {toast && <p className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
+      {stagedFiles.length > 0 && (
+        <div className="mb-3 rounded-xl border border-[#dce4f2] bg-white px-3 py-2.5">
+          {stagedFiles.map((f) => (
+            <p key={f.name} className="truncate text-xs font-semibold text-[#344054]">{f.name}</p>
+          ))}
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={uploading} onClick={() => void handleFiles()}
+              className="rounded-full bg-[#16336d] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" style={{ minHeight: 0 }}>
+              {uploading ? 'Uploading…' : `Upload ${stagedFiles.length} ${stagedFiles.length === 1 ? 'file' : 'files'}`}
+            </button>
+            <button type="button" disabled={uploading} onClick={() => setStagedFiles([])}
+              className="rounded-full px-3 py-2 text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Remove</button>
+          </div>
+        </div>
+      )}
 
       {view !== 'courses' && (
         <section className="mb-4">

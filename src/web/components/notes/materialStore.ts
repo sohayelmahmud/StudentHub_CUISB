@@ -14,6 +14,8 @@ import { isActiveAccountOwner } from '@/lib/activeAccount';
 const LIST_KEY = 'studenthub_materials_v1';
 const RECENT_KEY = 'studenthub_recent_materials_v1';
 const SORT_KEY = 'studenthub_material_sort_v1';
+const FEED_KEY = 'studenthub_feed_v1';
+const COUNTS_KEY = 'studenthub_material_counts_v1';
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -327,6 +329,21 @@ export interface MaterialCourseCounts {
 
 /** One feed page: server filters to my courses and paginates,
  *  so the phone never downloads every material (27 Dec 2026). */
+export function loadCachedFeed(ownerId: string | null): MaterialPost[] | null {
+  const value = read<MaterialPost[] | null>(ownerScopedKey(FEED_KEY, ownerId), null);
+  return Array.isArray(value) ? value : null;
+}
+export function saveCachedFeed(ownerId: string | null, posts: MaterialPost[]) {
+  write(ownerScopedKey(FEED_KEY, ownerId), posts.slice(0, 10));
+}
+export function loadCachedCounts(ownerId: string | null): MaterialCourseCounts[] {
+  const value = read<MaterialCourseCounts[]>(ownerScopedKey(COUNTS_KEY, ownerId), []);
+  return Array.isArray(value) ? value : [];
+}
+export function saveCachedCounts(ownerId: string | null, counts: MaterialCourseCounts[]) {
+  write(ownerScopedKey(COUNTS_KEY, ownerId), counts);
+}
+
 export async function fetchFeedPage(
   courseCodes: string[], cursor: string | null,
 ): Promise<{ posts: MaterialPost[]; nextCursor: string | null }> {

@@ -35,17 +35,28 @@ export default function App() {
   // Full-page error gate: offline (dismissable — cached pages work),
   // maintenance (API 503 saying maintenance), 403 (session check).
   // Feature-level 403s stay inline where they are handled.
-  const [gateError, setGateError] = useState<ErrorKind | null>(
-    () => (typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : null),
+  const [gateError, setGateError] = useState<ErrorKind | null>(null);
+  // Offline is not a poster page (Jim, 27 Dec 2026): enter
+  // straight away, small pill above the navbar instead.
+  const [isOffline, setIsOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine,
+  );
+  const [lastUpdate, setLastUpdate] = useState<string | null>(
+    () => { try { return localStorage.getItem('studenthub_last_update_v1'); } catch { return null; } },
   );
   useEffect(() => {
-    const goOffline = () => setGateError((prev) => prev ?? 'offline');
-    const goOnline = () => setGateError((prev) => (prev === 'offline' ? null : prev));
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (...args: Parameters<typeof fetch>) => {
       const response = await originalFetch(...args);
+      if (response.ok) {
+        const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        try { localStorage.setItem('studenthub_last_update_v1', stamp); } catch { /* bonus */ }
+        setLastUpdate(stamp);
+      }
       try {
         const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].href : args[0].url;
         if (url.includes('/api/auth/me') && response.status === 403) setGateError('403');
@@ -201,8 +212,7 @@ export default function App() {
     content = (
       <ErrorPage
         kind={gateError}
-        onBack={gateError === 'offline' ? () => setGateError(null) : undefined}
-        backLabel={gateError === 'offline' ? 'Continue offline' : undefined}
+
       />
     );
   } else if (authLoading) {
@@ -279,7 +289,7 @@ export default function App() {
       <Route path="/terms" element={<Navigate to="/?tab=you&settings=terms" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
       <Route path="/403" element={<ErrorPage kind="403" />} />
       <Route path="/500" element={<ErrorPage kind="500" />} />
-      <Route path="/offline" element={<ErrorPage kind="offline" />} />
+      <Route path="/offline" element={<Navigate to="/" replace />} />
       <Route path="/maintenance" element={<ErrorPage kind="maintenance" />} />
       <Route path="*" element={<ErrorPage kind="404" />} />
     </Routes>
@@ -297,6 +307,11 @@ export default function App() {
   return (
     <>
       {content}
+      {isOffline && showNav && (
+        <p role="status" className="fixed bottom-[104px] left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg">
+          Offline{lastUpdate ? ` · last update ${lastUpdate}` : ''}
+        </p>
+      )}
       {showNav && <BottomNavBar activeTab={navActiveTab} onTabSelect={selectTab} />}
     </>
   );

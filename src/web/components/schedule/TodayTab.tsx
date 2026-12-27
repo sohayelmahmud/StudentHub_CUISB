@@ -193,6 +193,24 @@ export default function TodayTab({
     (slot) => slot.id !== nextSlot?.id && slot.id !== activeSlot?.id
   );
 
+  // Classes permanently off and that date has passed (Jim,
+  // 27 Dec 2026): hero shows the next exam, golden card below
+  // shows the rest. Every slot must be covered by a permanent
+  // off exception that has started.
+  const todayIso = pktToday();
+  const exceptions = schedule.classExceptions ?? [];
+  const allClassesOff = schedule.slots.length > 0 && schedule.slots.every((slot) =>
+    exceptions.some((e) => e.type === 'off' && e.permanent && e.startDate <= todayIso
+      && (e.slotId === slot.id
+        || (e.courseCode.toUpperCase() === slot.course_code.toUpperCase()
+          && e.day.slice(0, 3).toLowerCase() === slot.day_of_week.slice(0, 3).toLowerCase()
+          && e.start === slot.start_time && e.end === slot.end_time))));
+  const upcomingExams = exams.filter((exam) => exam.date >= todayIso);
+  const heroExam = allClassesOff ? upcomingExams[0] : undefined;
+  const examDays = heroExam
+    ? Math.round((Date.parse(`${heroExam.date}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000)
+    : 0;
+
   let heroStatusBadge = upcomingSlot ? `NEXT CLASS · ${upcomingLabel.toUpperCase()}` : 'NO CLASSES';
   if (heroSlot) {
     const startMins = parseMinutes(heroSlot.start_time);
@@ -277,18 +295,49 @@ export default function TodayTab({
         <div className="relative">
           <div className="flex items-center justify-between gap-2">
             <span className={`${heroMetaTypography} uppercase tracking-[0.06em] text-[#dce6ff]`}>
-              {heroStatusBadge}
+              {heroExam ? `NEXT EXAM · ${examDays <= 0 ? 'TODAY' : examDays === 1 ? 'TOMORROW' : `IN ${examDays} DAYS`}` : heroStatusBadge}
             </span>
             <span className={`${heroMetaTypography} text-white`}>
-              {heroSlot
-                ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time)
-                : upcomingSlot
-                  ? formatHeroTimeRange(upcomingSlot.slot.start_time, upcomingSlot.slot.end_time)
-                  : 'Today'}
+              {heroExam
+                ? formatHeroTimeRange(heroExam.startTime, heroExam.endTime)
+                : heroSlot
+                  ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time)
+                  : upcomingSlot
+                    ? formatHeroTimeRange(upcomingSlot.slot.start_time, upcomingSlot.slot.end_time)
+                    : 'Today'}
             </span>
           </div>
 
-          {heroSlot ? (
+          {heroExam ? (
+            <>
+              <h2 className="mt-2.5 text-[19px] font-bold leading-snug tracking-[-0.02em] text-white">
+                {heroExam.courseCode} - {heroExam.courseTitle}
+              </h2>
+              <p className="mt-1 text-xs font-medium text-white/80">
+                {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${heroExam.date}T12:00:00`))}
+                {heroExam.teacher ? ` · ${heroExam.teacher}` : ''}
+              </p>
+              {heroExam.rooms.length > 0 && (
+                <div className="mt-3">
+                  <span className="hero-room-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-2xs">
+                    <Icon name="pin" className="h-3.5 w-3.5" />
+                    {heroExam.rooms.join(' / ')}
+                  </span>
+                </div>
+              )}
+              {nextExamPapers && nextExamPapers.papers > 0 && (
+                <button type="button" onClick={onOpenPapers}
+                  className="mt-3 flex w-full items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-left" style={{ minHeight: 0 }}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/15"><Icon name="book" className="h-5 w-5" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-white">Past papers</span>
+                    <span className="mt-0.5 block text-xs text-white/75">{nextExamPapers.courseCode} · {nextExamPapers.papers} {nextExamPapers.papers === 1 ? 'paper' : 'papers'}</span>
+                  </span>
+                  <Icon name="chevron" className="h-4 w-4 shrink-0 text-white/70" />
+                </button>
+              )}
+            </>
+          ) : heroSlot ? (
             <>
               <h2 className="mt-2.5 text-[19px] font-bold leading-snug tracking-[-0.02em] text-white">
                 {heroSlot.course_code} -{' '}
@@ -378,7 +427,7 @@ export default function TodayTab({
         </Card>
       )}
 
-      {restSlots.length > 0 && (
+      {!heroExam && restSlots.length > 0 && (
         <Card compact dense className="mt-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#172235]">Rest of today</h2>
@@ -475,7 +524,7 @@ export default function TodayTab({
         </Card>
       ) : (
         <>
-          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} restOnly={Boolean(heroExam)} />
           <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} loadError={loadError} />
           <PlansCard userId={userId} onOpenPlans={onOpenPlans} />
         </>

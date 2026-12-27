@@ -809,10 +809,20 @@ export default function StudentHub({
         })
         .catch(() => { /* cached papers list stays */ });
     };
-    refresh();
+    // Home first, then BFS (Jim, 27 Dec 2026): cached papers
+    // show instantly; the network refresh waits for an idle
+    // slice instead of competing with Home's first paint.
+    let idleId = 0;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(refresh, { timeout: 3000 });
+    } else {
+      idleId = window.setTimeout(refresh, 800);
+    }
     window.addEventListener('online', refresh);
     return () => {
       cancelled = true;
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+      window.clearTimeout(idleId);
       window.removeEventListener('online', refresh);
     };
   }, [myCourseCodesKey]);
@@ -873,10 +883,12 @@ export default function StudentHub({
   // paint stays light, later taps (and offline revisits) hit a
   // cached chunk. Shared queue with App — see idlePrefetch.
   useEffect(() => {
+    // BFS from Home: level 1 navbar tabs, level 2 their toggles,
+    // level 3 deep pages — one per idle slice, Home never waits.
     prefetchOnIdle([
-      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage], [2, loadNotesPage], [2, loadFeedPage],
-      [3, loadDashboard], [4, loadStudyPlansPage], [5, loadYouTab],
-      [6, loadTargetGpaPage], [7, loadAttendancePage], [8, loadPaperViewer],
+      [1, loadTimetableTab], [1, loadTasksPage], [1, loadPapersPage], [1, loadDashboard],
+      [2, loadFeedPage], [2, loadNotesPage], [2, loadStudyPlansPage], [2, loadTargetGpaPage],
+      [3, loadYouTab], [3, loadAttendancePage], [3, loadPaperViewer],
     ]);
   }, []);
 

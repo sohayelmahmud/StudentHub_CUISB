@@ -1010,6 +1010,7 @@ export default function TimetableTab({
             )}
           </section>
 
+          {selectedDeadlines.length > 0 && (
           <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
             {selectedDeadlines.length ? (
@@ -1026,10 +1027,9 @@ export default function TimetableTab({
                   </div>
                 ))}
               </div>
-            ) : (
-              <Card compact dense><EmptyState>No deadlines{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
-            )}
+            ) : null}
           </section>
+          )}
 
           {taskSettings.showOnCalendar && selectedOwnTasks.length > 0 && (
           <section className="mb-4">

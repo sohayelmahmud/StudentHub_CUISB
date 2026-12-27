@@ -10,7 +10,7 @@ import type { NotesCourse } from '../notes/NotesPage';
 import FeedPost, { kindLabel } from './FeedPost';
 import PostForm from './PostForm';
 import {
-  applyMaterialBookmarkToggle, fetchFeedPage, fetchSavedMaterials,
+  applyMaterialBookmarkToggle, fetchFeedPage, fetchSavedMaterials, loadCachedFeed, saveCachedFeed,
   forgetMaterialBookmark, hasSyncedMaterialBookmarks, loadMaterialBookmarks,
   loadPendingMaterialSaved, markMaterialBookmarksSynced, materialFileUrl,
   rememberRecentMaterial, setLocalMaterialBookmarks, setPendingMaterialSaved,
@@ -39,7 +39,7 @@ export default function FeedPage({
 }) {
   const canManage = canManageMaterials(isOwner);
   const canBookmark = Boolean(userId);
-  const [feed, setFeed] = useState<MaterialPost[] | null>(null);
+  const [feed, setFeed] = useState<MaterialPost[] | null>(() => loadCachedFeed(userId));
   const [feedCursor, setFeedCursor] = useState<string | null>(null);
   const [feedLoading, setFeedLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -112,11 +112,14 @@ export default function FeedPage({
         .then((page) => {
           if (cancelled) return;
           setFeed(page.posts); setFeedCursor(page.nextCursor); setLoadError('');
+          saveCachedFeed(userId, page.posts);
         })
         .catch(() => {
           if (!cancelled) {
-            setFeed((prev) => prev ?? []);
-            setLoadError('Could not load the feed. Check your connection and reopen.');
+            // Offline: cached feed stands, no error poster.
+            const cached = loadCachedFeed(userId);
+            setFeed((prev) => prev ?? cached ?? []);
+            if (!cached?.length) setLoadError('Could not load the feed. Check your connection and reopen.');
           }
         })
         .finally(() => { if (!cancelled) setFeedLoading(false); });
@@ -124,7 +127,7 @@ export default function FeedPage({
     refresh();
     window.addEventListener('online', refresh);
     return () => { cancelled = true; window.removeEventListener('online', refresh); };
-  }, [myCodesKey]);
+  }, [myCodesKey, userId]);
 
   // Lazy feed: next page when the sentinel nears the viewport.
   useEffect(() => {

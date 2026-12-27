@@ -11,7 +11,7 @@ import CourseMaterials, { MaterialRow } from './CourseMaterials';
 import ExpandableSearch from '../shared/ExpandableSearch';
 import {
   applyMaterialBookmarkToggle, fetchCourseMaterials,
-  fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
+  fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark, loadCachedCounts, saveCachedCounts,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadPendingMaterialSaved,
   loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
@@ -58,7 +58,7 @@ export default function NotesPage({
   // Notes opens straight on the course list; the feed lives
   // under the Home hero now (Jim, 27 Dec 2026).
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
-  const [counts, setCounts] = useState<MaterialCourseCounts[]>([]);
+  const [counts, setCounts] = useState<MaterialCourseCounts[]>(() => loadCachedCounts(userId));
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [courseQuery, setCourseQuery] = useState('');
@@ -137,7 +137,7 @@ export default function NotesPage({
     setRecents(loadRecentMaterials(userId));
     let cancelled = false;
     const refresh = () => {
-      void fetchMaterialCounts().then((rows) => { if (!cancelled) setCounts(rows); })
+      void fetchMaterialCounts().then((rows) => { if (!cancelled && rows.length) { setCounts(rows); saveCachedCounts(userId, rows); } })
         .catch(() => { /* counts are a bonus until courses open */ });
       if (courseParam === 'all') {
         // All-courses page is the one place every material loads.
@@ -147,7 +147,14 @@ export default function NotesPage({
           }).catch(() => { if (!cancelled) setMaterials([]); });
       } else if (courseParam) {
         void fetchCourseMaterials(courseParam.toUpperCase())
-          .then((rows) => { if (!cancelled) { setMaterials(rows); setLoadError(''); } })
+          .then((rows) => {
+            if (!cancelled) {
+              setMaterials(rows); setLoadError('');
+              const others = (loadCachedMaterials(userId) ?? [])
+                .filter((m) => m.courseCode.toUpperCase() !== courseParam.toUpperCase());
+              saveCachedMaterials(userId, [...rows, ...others]);
+            }
+          })
           .catch(() => {
             if (!cancelled) {
               const cached = (loadCachedMaterials(userId) ?? [])
