@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '../shared';
 import {
   NAV_SLOT_PAGES, NAV_SLOT_PAIR_KEY, resolveNavbarPreference,
@@ -27,12 +27,22 @@ export default function NavbarEditPage({ userId, onClose }: {
   const [dragging, setDragging] = useState<MainNavTab | null>(null);
   const [dragDy, setDragDy] = useState(0);
 
-  const save = (next: NavbarPreference) => {
-    const resolved = resolveNavbarPreference(next);
-    setPref(resolved);
-    saveNavbarPreference(userId, resolved);
-    if (userId) void syncNavbarPreference(userId, resolved).catch(() => {});
+  // Draft only until Save (Jim, 27 Dec 2026).
+  const save = (next: NavbarPreference) => setPref(resolveNavbarPreference(next));
+  const applyAndClose = () => {
+    saveNavbarPreference(userId, pref);
+    if (userId) void syncNavbarPreference(userId, pref).catch(() => {});
+    onClose();
   };
+  // Browser/phone back returns Home (underneath), never exits:
+  // push one history entry for the edit page, pop closes it.
+  useEffect(() => {
+    window.history.pushState({ navbarEdit: true }, '');
+    const onPop = () => onClose();
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const toggleMarked = (tab: MainNavTab) => {
     const unmarked = pref.unmarked.includes(tab)
       ? pref.unmarked.filter((t) => t !== tab)
@@ -61,7 +71,11 @@ export default function NavbarEditPage({ userId, onClose }: {
             className="flex h-9 w-9 items-center justify-center text-[#16336d]">
             <Icon name="chevron-left" className="h-5 w-5" />
           </button>
-          <h1 className="text-2xl font-bold text-[#172235]">Edit navbar</h1>
+          <h1 className="flex-1 text-2xl font-bold text-[#172235]">Edit navbar</h1>
+          <button type="button" onClick={applyAndClose}
+            className="rounded-full bg-[#16336d] px-5 py-2 text-sm font-semibold text-white">
+            Save
+          </button>
         </header>
         <p className="mt-2 text-sm text-[#667085]">
           Mark the tabs to show, drag to reorder, and choose each pair's default page.

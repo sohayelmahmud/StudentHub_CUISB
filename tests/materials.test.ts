@@ -302,7 +302,7 @@ test('owner uploads to B2 then DB; guest and non-owner are denied writes', async
 
 // ─── Validation ──────────────────────────────────────────────────
 
-test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () => {
+test('PDF magic bytes, B2 cap, kind and link rules are enforced', async () => {
   const h = makeDb(); const env = envFor(h);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
@@ -312,8 +312,8 @@ test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () =>
     let res = await upload(env, owner, base,
       { name: 'x.pdf', bytes: new TextEncoder().encode('not a pdf at all') });
     assert.equal(res.status, 400);
-    // Over 10 MB (valid magic, too big).
-    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    // Over the B2 cap (default 50 MB; valid magic, too big).
+    const big = new Uint8Array(50 * 1024 * 1024 + 1);
     big.set(PDF.subarray(0, 5));
     res = await upload(env, owner, base, { name: 'big.pdf', bytes: big });
     assert.equal(res.status, 413);

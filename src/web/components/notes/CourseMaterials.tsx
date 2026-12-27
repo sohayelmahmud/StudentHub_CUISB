@@ -12,7 +12,7 @@ import ExpandableSearch from '../shared/ExpandableSearch';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
-  createMaterial, deleteMaterial, loadMaterialSort, saveMaterialSort, updateMaterial } from './materialStore';
+  createMaterial, deleteMaterial, loadMaterialSort, loadMaxUploadMb, saveMaterialSort, updateMaterial } from './materialStore';
 import { useMaterialPages } from '../feed/FeedPost';
 import type { NotesCourse } from './NotesPage';
 
@@ -444,6 +444,7 @@ function MaterialSheet({
       label,
       linkUrl: effectiveKind === 'resources' ? linkUrl : '',
       file,
+      maxUploadMb: loadMaxUploadMb(),
       editing: Boolean(editing),
       hasFile: Boolean(editing?.hasFile),
     });
@@ -583,7 +584,7 @@ function MaterialSheet({
                 setFile(chosen);
                 if (chosen) {
                   const fileErrors = validateMaterialInput({
-                    kind: effectiveKind, title: title || 'x', file: chosen,
+                    kind: effectiveKind, title: title || 'x', file: chosen, maxUploadMb: loadMaxUploadMb(),
                   });
                   setErrors((prev) => ({ ...prev, file: fileErrors.file }));
                 }
@@ -601,7 +602,7 @@ function MaterialSheet({
               <Icon name="upload" className="h-5 w-5 shrink-0" />
               <span className="min-w-0 break-words">
                 {file ? `${file.name} · ${formatMaterialSize(file.size)}`
-                  : effectiveKind === 'slides' ? 'Choose PDF, PPT or PPTX (max 10 MB)' : 'Choose PDF (max 10 MB)'}
+                  : effectiveKind === 'slides' ? `Choose PDF, PPT or PPTX (max ${loadMaxUploadMb()} MB)` : `Choose PDF (max ${loadMaxUploadMb()} MB)`}
               </span>
             </button>
             <FieldError id="material-file-error" message={errors.file} />

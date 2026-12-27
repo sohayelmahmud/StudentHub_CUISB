@@ -31,7 +31,7 @@ type Overview = {
     kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number }; byType?: Array<{ type: string; total: number; cached: number; cachedBytes: number }> };
     db: { bytes: number | null };
   };
-  settings: { cacheMode: string; popularityThreshold: number; cacheBudgetMb: number; cacheTtlDays: number; maxUploadMb: number };
+  settings: { cacheMode: string; popularityThreshold: number; cacheBudgetMb: number; cacheTtlDays: number; maxUploadMb: number; b2MaxUploadMb: number };
   conversion: {
     config: { order: string[]; disabled: string[]; force: string | null };
     providers: Provider[]; converting: number;
@@ -431,7 +431,8 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                     ['popularityThreshold', 'Popular after (openers)'],
                     ['cacheBudgetMb', 'Cache budget (MB)'],
                     ['cacheTtlDays', 'Cache TTL (days, 0 = forever)'],
-                    ['maxUploadMb', 'Max upload (MB)'],
+                    ['maxUploadMb', 'KV max file (MB)'],
+                    ['b2MaxUploadMb', 'B2 max upload (MB)'],
                   ] as const).map(([key, label]) => {
                     // Only fields relevant to the selected mode stay open:
                     // Always needs no opener count; Off needs no cache fields.

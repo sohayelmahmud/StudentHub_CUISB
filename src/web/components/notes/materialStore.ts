@@ -16,6 +16,17 @@ const RECENT_KEY = 'studenthub_recent_materials_v1';
 const SORT_KEY = 'studenthub_material_sort_v1';
 const FEED_KEY = 'studenthub_feed_v1';
 const COUNTS_KEY = 'studenthub_material_counts_v1';
+const MAX_UPLOAD_KEY = 'studenthub_max_upload_mb_v1';
+
+/** Owner's B2 max-upload setting, cached from list/feed responses
+ *  so upload forms validate against the real cap, not 10 MB. */
+export function loadMaxUploadMb(): number {
+  const value = read<number>(MAX_UPLOAD_KEY, 50);
+  return Number.isFinite(value) && value >= 1 ? Math.min(100, value) : 50;
+}
+function saveMaxUploadMb(value: unknown) {
+  if (typeof value === 'number' && value >= 1) write(MAX_UPLOAD_KEY, Math.min(100, value));
+}
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -81,7 +92,8 @@ export async function fetchMaterials(ownerId: string | null): Promise<Material[]
   try {
     const response = await fetch('/api/materials', { credentials: 'include' });
     if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
-    const data = await response.json() as { materials?: Material[] };
+    const data = await response.json() as { materials?: Material[]; maxUploadMb?: number };
+    saveMaxUploadMb(data.maxUploadMb);
     const materials = Array.isArray(data.materials) ? data.materials : [];
     // Owner-bound: a fetch started for account A must not file its
     // result under account B after a shared-phone switch.
@@ -351,7 +363,8 @@ export async function fetchFeedPage(
   if (cursor) params.set('cursor', cursor);
   const response = await fetch(`/api/materials/feed?${params}`, { credentials: 'include' });
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
-  const data = await response.json() as { posts?: MaterialPost[]; nextCursor?: string | null };
+  const data = await response.json() as { posts?: MaterialPost[]; nextCursor?: string | null; maxUploadMb?: number };
+  saveMaxUploadMb(data.maxUploadMb);
   return { posts: Array.isArray(data.posts) ? data.posts : [], nextCursor: data.nextCursor ?? null };
 }
 
@@ -367,6 +380,7 @@ export async function fetchCourseMaterials(courseCode: string): Promise<Material
   const response = await fetch(`/api/materials?course=${encodeURIComponent(courseCode)}`,
     { credentials: 'include', cache: 'no-store' });
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
-  const data = await response.json() as { materials?: Material[] };
+  const data = await response.json() as { materials?: Material[]; maxUploadMb?: number };
+  saveMaxUploadMb(data.maxUploadMb);
   return Array.isArray(data.materials) ? data.materials : [];
 }

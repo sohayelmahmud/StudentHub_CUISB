@@ -86,6 +86,8 @@ export const MATERIAL_KINDS: { kind: MaterialKind; label: string; addLabel: stri
   { kind: 'resources', label: 'Resources', addLabel: 'Add resource', emptyLabel: 'No resources yet for this course.' },
 ];
 
+// Default only: the real cap is the owner's maxUploadMb setting
+// (Cache settings), passed in by callers / enforced server-side.
 export const MATERIAL_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Owner-only add/edit/delete UI. Guests and students never see it. */
@@ -193,6 +195,8 @@ export interface MaterialInput {
   editing?: boolean;
   /** Editing a material that already has a PDF attached. */
   hasFile?: boolean;
+  /** Owner's max-upload setting (MB); defaults to 10. */
+  maxUploadMb?: number;
 }
 
 export interface MaterialInputErrors {
@@ -217,7 +221,7 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
         ? 'Only PDF, PPT or PPTX files are allowed for Slides.'
         : 'Only PDF files are allowed.';
     }
-    else if (input.file.size > MATERIAL_MAX_BYTES) errors.file = 'File is larger than 10 MB.';
+    else if (input.file.size > Math.min(100, Math.max(1, input.maxUploadMb ?? 10)) * 1024 * 1024) errors.file = `File is larger than ${Math.min(100, Math.max(1, input.maxUploadMb ?? 10))} MB.`;
     else if (input.file.size === 0) errors.file = 'That file is empty.';
   }
   if (link) {

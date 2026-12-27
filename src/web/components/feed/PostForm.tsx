@@ -7,7 +7,7 @@ import { Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import OverlayPicker from '../shared/OverlayPicker';
 import {
-  createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, updateMaterial, updateMaterialPost, type TeacherChoice,
+  createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, loadMaxUploadMb, updateMaterial, updateMaterialPost, type TeacherChoice,
 } from '../notes/materialStore';
 import type { NotesCourse } from '../notes/NotesPage';
 import { pauseDocThumbs } from '@/lib/thumbnails';
@@ -117,7 +117,7 @@ export default function PostForm({
     for (const attachment of attachments) {
       const errors = validateMaterialInput({
         kind, title: attachment.title,
-        linkUrl: attachment.linkUrl, file: attachment.file ?? (attachment.id ? new File(['x'], 'x.pdf') : null),
+        linkUrl: attachment.linkUrl, maxUploadMb: loadMaxUploadMb(), file: attachment.file ?? (attachment.id ? new File(['x'], 'x.pdf') : null),
       });
       const first = errors.title ?? errors.file ?? errors.linkUrl;
       if (first) { setError(first); return; }

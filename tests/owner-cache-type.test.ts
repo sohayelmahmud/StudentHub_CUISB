@@ -17,7 +17,7 @@ test('cache-type owner only, validates type/action', async () => {
 });
 test('cache page has max upload + KV by type warm/delete', () => {
   const owner=readFileSync(new URL('../src/web/components/you/OwnerSection.tsx',import.meta.url),'utf8');
-  assert.match(owner,/Max upload \(MB\)/); assert.match(owner,/KV by type/);
+  assert.match(owner,/KV max file \(MB\)/); assert.match(owner,/B2 max upload \(MB\)/); assert.match(owner,/KV by type/);
   assert.match(owner,/Warm KV/); assert.match(owner,/Delete KV/);
   const route=readFileSync(new URL('../src/worker/routes/owner.ts',import.meta.url),'utf8');
   // Legacy KV-original papers never selected for delete.

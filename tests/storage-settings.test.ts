@@ -44,3 +44,22 @@ test('cache-warm: list routes trigger maybeWarmCache, off mode skips', async () 
   assert.match(src, /cacheMode === 'off'\) return/);
   assert.match(src, /cache-warm/);
 });
+
+test('KV cap stays separate from B2 upload cap', async () => {
+  assert.equal(DEFAULT_STORAGE_SETTINGS.maxUploadMb, 10);
+  assert.equal(DEFAULT_STORAGE_SETTINGS.b2MaxUploadMb, 50);
+  const cleaned = cleanStorageSettings({ maxUploadMb: 80, b2MaxUploadMb: 45 });
+  assert.equal(cleaned.maxUploadMb, 25); // KV value hard cap
+  assert.equal(cleaned.b2MaxUploadMb, 45);
+  const { readFileSync } = await import('node:fs');
+  const materials = readFileSync('src/worker/routes/materials.ts', 'utf8');
+  const papers = readFileSync('src/worker/routes/papers.ts', 'utf8');
+  const body = readFileSync('src/worker/bodyLimits.ts', 'utf8');
+  assert.match(materials, /settings\.b2MaxUploadMb/);
+  assert.match(papers, /settings\.b2MaxUploadMb/);
+  assert.doesNotMatch(body, /maxSize: 12 \* 1024 \* KB/);
+  const { validateMaterialInput } = await import('../src/shared/materials.ts');
+  const big = { name: 'x.pdf', type: 'application/pdf', size: 40 * 1024 * 1024 };
+  assert.deepEqual(validateMaterialInput({ kind: 'notes', title: 'x', file: big, maxUploadMb: 50 }), {});
+  assert.match(validateMaterialInput({ kind: 'notes', title: 'x', file: big, maxUploadMb: 10 }).file ?? '', /10 MB/);
+});

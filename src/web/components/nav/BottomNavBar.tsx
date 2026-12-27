@@ -160,7 +160,10 @@ export default function BottomNavBar({
       )}
       <nav
         aria-label="Main navigation"
-        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-20 flex w-[min(calc(100%-24px),448px)] -translate-x-1/2 items-center gap-2.5 transition-transform duration-300 ${navHidden ? 'translate-y-[calc(100%+24px)]' : ''}`}
+        // Width follows the marked slot count (Jim, 27 Dec 2026):
+        // unmarking shrinks the bar instead of stretching full width.
+        style={{ width: `min(calc(100% - 24px), ${order.length * 74 + 80}px)` }}
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2.5 transition-[transform,width] duration-300 ${navHidden ? 'translate-y-[calc(100%+24px)]' : ''}`}
       >
         <div className="app-bottom-nav relative flex min-w-0 flex-1 items-center justify-around rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
           <span

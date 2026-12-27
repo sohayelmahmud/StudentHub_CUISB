@@ -226,7 +226,8 @@ materialRoutes.get('/api/materials', async (c) => {
         // (uncached) counts already include it (Jim, 27 Dec 2026:
         // HUM120 said Slides 1 outside, Slides 0 inside).
         c.header('Cache-Control', 'no-store');
-        return c.json({ materials: (rows.results ?? []).map(summary) });
+        const settings = await loadStorageSettings(c.env.gpa_db).catch(() => null);
+        return c.json({ materials: (rows.results ?? []).map(summary), maxUploadMb: settings?.b2MaxUploadMb ?? 10 });
     } catch {
         // Table missing on a fresh database: empty catalogue,
         // same contract as the papers list.
@@ -288,7 +289,9 @@ materialRoutes.get('/api/materials/feed', async (c) => {
         };
     }).filter((post) => post.attachments.length > 0);
     const last = page[page.length - 1];
+    const settings = await loadStorageSettings(c.env.gpa_db).catch(() => null);
     return c.json({
+        maxUploadMb: settings?.b2MaxUploadMb ?? 50,
         posts,
         nextCursor: (groups.results ?? []).length > limit
             ? `${last.mc}|${last.mid}` : null,
@@ -609,8 +612,8 @@ materialRoutes.post('/api/materials', async (c) => {
     let pdfBytes: Uint8Array | null = null;
     const settings = await loadStorageSettings(c.env.gpa_db);
     if (file) {
-        if (file.size > settings.maxUploadMb * 1024 * 1024) {
-            return c.json({ error: `Over ${settings.maxUploadMb} MB limit` }, 413);
+        if (file.size > settings.b2MaxUploadMb * 1024 * 1024) {
+            return c.json({ error: `Over ${settings.b2MaxUploadMb} MB limit` }, 413);
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
         // Magic bytes decide, and the extension must agree, so a
@@ -745,7 +748,7 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     let fileBytes: Uint8Array | null = null;
     if (file) {
         const settings = await loadStorageSettings(c.env.gpa_db);
-        if (file.size > settings.maxUploadMb * 1024 * 1024) return c.json({ error: `Over ${settings.maxUploadMb} MB limit` }, 413);
+        if (file.size > settings.b2MaxUploadMb * 1024 * 1024) return c.json({ error: `Over ${settings.b2MaxUploadMb} MB limit` }, 413);
         fileBytes = new Uint8Array(await file.arrayBuffer());
         if (!isPdfBytes(fileBytes) || !file.name.toLowerCase().endsWith('.pdf')) {
             return c.json({ error: 'Only PDF files are allowed.' }, 400);

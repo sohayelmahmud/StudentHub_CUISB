@@ -338,8 +338,8 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             results.push({ file: file.name, ok: false, message: 'Name must be CODE-TERM-TYPE.pdf' });
             continue;
         }
-        if (file.size > settings.maxUploadMb * 1024 * 1024) {
-            results.push({ file: file.name, ok: false, message: `Over ${settings.maxUploadMb} MB limit` });
+        if (file.size > settings.b2MaxUploadMb * 1024 * 1024) {
+            results.push({ file: file.name, ok: false, message: `Over ${settings.b2MaxUploadMb} MB limit` });
             continue;
         }
         const code = m[1].toUpperCase();
