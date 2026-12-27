@@ -401,6 +401,22 @@ function materialForm(args: any, extra: Record<string, unknown> = {}): FormData 
     return form;
 }
 
+function paperForm(args: any): FormData {
+    const name = String(args?.fileName ?? '');
+    if (!/^[A-Z]{2,4}\d{3}[A-Z]?-[A-Z]{2}\d{2}-[A-Za-z]+\d?(?:-[A-Za-z]+\d?)?\.pdf$/i.test(name)) {
+        throw new ToolError('fileName must be CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf');
+    }
+    let bytes: Uint8Array;
+    try {
+        const binary = atob(String(args?.fileBase64 ?? '').replace(/\s/g, ''));
+        bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    } catch { throw new ToolError('fileBase64 is not valid base64'); }
+    if (bytes.length === 0) throw new ToolError('fileBase64 is empty');
+    const form = new FormData();
+    form.set('files', new File([bytes], name, { type: 'application/pdf' }));
+    return form;
+}
+
 const TOOLS: Tool[] = [
     {
         name: 'get_profile', scope: 'profile:read',
@@ -891,6 +907,33 @@ const TOOLS: Tool[] = [
             ]);
             return { ...papers, savedPaperIds: saved.saved ?? [] };
         },
+    },
+    {
+        name: 'save_paper', scope: 'papers:write',
+        description: 'Save or unsave (bookmark) a past paper for your account.',
+        inputSchema: obj({ id: num('Paper id'), saved: { type: 'boolean', description: 'Default true' } }, ['id']),
+        run: (ctx, args) => must(ctx, 'POST', `/api/studenthub/papers/${Number(args.id)}/save`,
+            { saved: args.saved !== false }),
+    },
+    {
+        name: 'upload_paper', scope: 'papers:write',
+        description: 'Upload one past paper PDF. Owner only. fileName carries the metadata: CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf or CSC102-SP26-Quiz2.pdf; re-uploading the same name replaces that paper. Give fileName+fileBase64.',
+        inputSchema: obj({
+            fileName: str('CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf'),
+            fileBase64: str('PDF contents, base64-encoded'),
+        }, ['fileName', 'fileBase64']),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'POST', '/api/admin/papers/upload', paperForm(args));
+            const result = data.results?.[0];
+            if (!result?.ok) throw new ToolError(result?.message ?? 'Upload failed. Please try again.');
+            return { uploaded: result };
+        },
+    },
+    {
+        name: 'delete_paper', scope: 'papers:write',
+        description: 'Delete a past paper and its file. Owner only.',
+        inputSchema: obj({ id: num('Paper id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/admin/papers/${Number(args.id)}`),
     },
     {
         name: 'list_materials', scope: 'notes:read',

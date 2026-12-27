@@ -9,6 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { hashMcpToken } from '../src/worker/mcpTokens.ts';
+import { parseMcpScopes, MCP_SCOPE_IDS } from '../src/shared/mcpScopes.ts';
 
 let app: any;
 let viteServer: any;
@@ -518,5 +520,90 @@ test('migration 0030 records storage fields; runtime ensure covers pre-0030 DBs'
     const row = h.one("SELECT * FROM papers WHERE file_key = 'CSC241/FA25-Final'");
     assert.equal(row.storage_provider, 'b2');
     assert.ok(b2.objects.has(row.storage_key));
+  } finally { b2.restore(); }
+});
+
+// ─── MCP papers write scope ──────────────────────────────────────
+
+test('MCP papers scopes: read lists, write uploads/deletes (owner only), save is personal', async () => {
+  assert.ok((MCP_SCOPE_IDS as string[]).includes('papers:read'));
+  assert.ok((MCP_SCOPE_IDS as string[]).includes('papers:write'));
+  assert.deepEqual(parseMcpScopes(['papers:write']), ['papers:write']);
+  // Picker offers Read + Write for Past papers (Jim, 27 Dec 2026).
+  const picker = readFileSync(
+    new URL('../src/web/components/settings/AiAccessView.tsx', import.meta.url), 'utf8');
+  assert.ok(picker.includes("label: 'Past papers'") && picker.includes("write: 'papers:write'"));
+
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const stu = addUser(h, 'stu1');
+  const b2 = fakeB2();
+  try {
+    const addToken = async (id: string, scopes: string[], userId = stu.id) => {
+      const token = `sh_mcp_${id.padEnd(32, 'x')}`;
+      h.raw(
+        `INSERT INTO mcp_tokens (id, user_id, name, token_hash, token_hint, scopes_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        id, userId, id, await hashMcpToken(token), token.slice(-4),
+        JSON.stringify(scopes), Date.now(),
+      );
+      return token;
+    };
+    const rpc = async (token: string, method: string, params?: any) =>
+      (await (await req(env, null, '/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })).json()).result;
+    const callTool = (token: string, name: string, args: any) =>
+      rpc(token, 'tools/call', { name, arguments: args });
+    const b64 = Buffer.from(PDF).toString('base64');
+
+    const reader = await addToken('paperreader', ['papers:read']);
+    const readNames = (await rpc(reader, 'tools/list')).tools.map((t: any) => t.name);
+    assert.ok(readNames.includes('list_papers'));
+    assert.ok(!readNames.includes('upload_paper'), 'read scope sees no upload tool');
+    assert.ok(!readNames.includes('delete_paper'));
+    assert.ok(!readNames.includes('save_paper'));
+    const readUpload = await callTool(reader, 'upload_paper',
+      { fileName: 'CSC241-FA25-Final.pdf', fileBase64: b64 });
+    assert.equal(readUpload.isError, true);
+
+    // Non-owner write token: save works, upload/delete stay owner-only.
+    const stuWrite = await addToken('paperstuwrite', ['papers:read', 'papers:write']);
+    const stuUpload = await callTool(stuWrite, 'upload_paper',
+      { fileName: 'CSC241-FA25-Final.pdf', fileBase64: b64 });
+    assert.equal(stuUpload.isError, true, 'non-owner cannot upload papers via MCP');
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM papers').n, 0);
+
+    const ownerWrite = await addToken('paperownerwrite',
+      ['papers:read', 'papers:write'], owner.id);
+    const writeNames = (await rpc(ownerWrite, 'tools/list')).tools.map((t: any) => t.name);
+    for (const name of ['list_papers', 'upload_paper', 'delete_paper', 'save_paper']) {
+      assert.ok(writeNames.includes(name), name);
+    }
+    const uploaded = await callTool(ownerWrite, 'upload_paper',
+      { fileName: 'CSC241-FA25-Final.pdf', fileBase64: b64 });
+    assert.equal(uploaded.isError, undefined, JSON.stringify(uploaded));
+    assert.equal(uploaded.structuredContent.uploaded.ok, true);
+    const row = h.one('SELECT * FROM papers');
+    assert.equal(row.file_key, 'CSC241/FA25-Final');
+    assert.equal(row.storage_provider, 'b2');
+
+    const badName = await callTool(ownerWrite, 'upload_paper',
+      { fileName: 'final.pdf', fileBase64: b64 });
+    assert.equal(badName.isError, true);
+
+    const saved = await callTool(stuWrite, 'save_paper', { id: row.id });
+    assert.equal(saved.isError, undefined, JSON.stringify(saved));
+    assert.equal(saved.structuredContent.saved, true);
+    const listed = await callTool(reader, 'list_papers', { courseCodes: ['CSC241'] });
+    assert.equal(listed.structuredContent.papers.length, 1);
+
+    const stuDelete = await callTool(stuWrite, 'delete_paper', { id: row.id });
+    assert.equal(stuDelete.isError, true, 'non-owner cannot delete papers via MCP');
+    const deleted = await callTool(ownerWrite, 'delete_paper', { id: row.id });
+    assert.equal(deleted.isError, undefined, JSON.stringify(deleted));
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM papers').n, 0);
   } finally { b2.restore(); }
 });

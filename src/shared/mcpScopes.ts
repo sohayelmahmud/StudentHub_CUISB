@@ -14,6 +14,7 @@ export const MCP_SCOPES = [
     { id: 'plans:read', label: 'Study plans', detail: 'Plans, topics, today and progress', group: 'read' },
     { id: 'tasks:write', label: 'Manage my tasks', detail: 'Create, edit, delete and mark tasks done', group: 'write' },
     { id: 'gpa:write', label: 'Manage GPA & courses', detail: 'Create, edit and delete semesters, courses and marks; attendance and target GPA', group: 'write' },
+    { id: 'papers:write', label: 'Manage past papers', detail: 'Upload and delete papers (owner only); save papers', group: 'write' },
     { id: 'notes:write', label: 'Manage notes & posts', detail: 'Upload materials, create/edit/delete feed posts (owner only for uploads)', group: 'write' },
     { id: 'plans:write', label: 'Manage study plans', detail: 'Create, edit, tick topics, rebalance, archive and delete plans', group: 'write' },
     { id: 'cr:deadlines:write', label: 'CR: section deadlines', detail: 'Create, edit and delete deadlines for your section', group: 'cr' },

@@ -104,7 +104,15 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
         return method === 'POST' ? !path.includes('/', 5) && has('gpa:write')
             : (method === 'PUT' || method === 'DELETE') && path.split('/').length === 4 && has('gpa:write');
     }
-    if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) return has('papers:read');
+    if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) {
+        return has('papers:read', 'papers:write');
+    }
+    // Past papers write (Jim, 27 Dec 2026): upload/delete routes
+    // stay owner-only inside the handler, so a non-owner token
+    // with papers:write can only save/unsave its own bookmarks.
+    if (method === 'POST' && (path === '/api/admin/papers/upload'
+        || /^\/api\/studenthub\/papers\/\d+\/save$/.test(path))) return has('papers:write');
+    if (method === 'DELETE' && /^\/api\/admin\/papers\/\d+$/.test(path)) return has('papers:write');
     // Notes & feed (Jim, 27 Dec 2026): read scope lists materials,
     // feed and saved; write scope uploads/posts/edits. The material
     // routes themselves stay owner-only for upload/edit/delete, so

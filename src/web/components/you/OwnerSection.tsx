@@ -11,9 +11,9 @@ import { BackButton, Card, Icon, type IconName } from '../shared';
 
 export type OwnerPage = 'storage' | 'converters' | 'cache' | 'email';
 const OWNER_ROWS: Array<{ page: OwnerPage; title: string; subtitle: string; icon: IconName }> = [
-  { page: 'storage', title: 'Storage', subtitle: 'B2, KV cache and database usage', icon: 'download-inbox' },
+  { page: 'storage', title: 'Storage', subtitle: 'B2, KV cache, upload limits and database', icon: 'download-inbox' },
   { page: 'converters', title: 'Converters', subtitle: 'Credits, routing and failed conversions', icon: 'presentation' },
-  { page: 'cache', title: 'Cache settings', subtitle: 'Cache mode, budget, TTL and upload limit', icon: 'sliders' },
+  { page: 'cache', title: 'Cache settings', subtitle: 'Cache mode, budget and TTL', icon: 'sliders' },
   { page: 'email', title: 'Email', subtitle: 'Brevo email credits', icon: 'mail' },
 ];
 
@@ -194,8 +194,13 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
   // Save stays faded until a value/mode actually changes (Jim,
   // 26 Dec 2026, like admin); after save, load() resets draft to the
   // saved settings, so it fades again on its own.
-  const cacheDirty = Boolean(data && draft
-    && JSON.stringify(draft) !== JSON.stringify(data.settings));
+  // Upload limits + KV by type live on the Storage page (Jim,
+  // 27 Dec 2026); cache mode/budget/TTL stay on Cache settings.
+  // Each page's Save fades until its own fields change.
+  const dirtyKeys = (keys: Array<keyof Overview['settings']>) => Boolean(data && draft
+    && keys.some((key) => draft[key] !== data.settings[key]));
+  const cacheDirty = dirtyKeys(['cacheMode', 'popularityThreshold', 'cacheBudgetMb', 'cacheTtlDays']);
+  const storageDirty = dirtyKeys(['maxUploadMb', 'b2MaxUploadMb']);
   const config = data?.conversion.config;
   const saveConfig = (next: Overview['conversion']['config']) =>
     void put('/api/owner/conversion-config', next);
@@ -270,7 +275,7 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
 
       {data && (
         <div className="mt-2.5 grid gap-2.5">
-          {page === 'storage' && (
+          {page === 'storage' && (<>
           <Card compact dense>
             <SectionTitle title="Storage" />
             <div className="mt-3 grid gap-3.5">
@@ -322,7 +327,55 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                 detail="D1 · 5 GB free" />
             </div>
           </Card>
-          )}
+          <Card compact dense>
+            <SectionTitle title="Storage settings" />
+            {draft && (
+              <div className="mt-3 grid gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  {([
+                    ['maxUploadMb', 'KV max file (MB)'],
+                    ['b2MaxUploadMb', 'B2 max upload (MB)'],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="block text-xs font-semibold text-[#172235]">
+                      {label}
+                      <input type="number" inputMode="numeric" value={draft[key]}
+                        onChange={(event) => setDraft({ ...draft, [key]: Number(event.target.value) })}
+                        className={`${numInput} mt-1`} />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-[#667085]">
+                  A file over the KV max still uploads to B2 and serves from there; it just gets no KV copy.
+                </p>
+                <button type="button" disabled={busy || !storageDirty}
+                  aria-disabled={busy || !storageDirty}
+                  onClick={() => void put('/api/owner/storage-settings', draft)}
+                  className={`w-full rounded-full px-4 py-2 text-sm font-semibold text-white transition ${storageDirty && !busy ? 'bg-[#16336d] hover:bg-[#102958]' : 'cursor-not-allowed bg-[#16336d] opacity-40'}`}>
+                  {busy ? 'Saving…' : 'Save storage settings'}
+                </button>
+                <div className="border-t border-[#eef0ec] pt-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">KV by type</p>
+                  <div className="mt-2 grid gap-2">
+                    {(data.storage.kv.byType ?? []).map((row) => (
+                      <div key={row.type} className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold capitalize text-[#172235]">{row.type}</p>
+                          <p className="text-xs text-[#667085]">{row.cached} of {row.total} in KV · {fmtBytes(row.cachedBytes)}</p>
+                        </div>
+                        <button type="button" disabled={busy || row.cached >= row.total}
+                          onClick={() => void cacheType(row.type, 'warm')} className={pillBtn}>Warm KV</button>
+                        <button type="button" disabled={busy || row.cached === 0}
+                          onClick={() => void cacheType(row.type, 'delete')}
+                          className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">Delete KV</button>
+                      </div>
+                    ))}
+                  </div>
+                  {cacheTypeMsg && <p className="mt-2 text-xs font-semibold text-[#667085]">{cacheTypeMsg}</p>}
+                </div>
+              </div>
+            )}
+          </Card>
+          </>)}
 
           {page === 'converters' && (
           <Card compact dense>
@@ -431,12 +484,10 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                     ['popularityThreshold', 'Popular after (openers)'],
                     ['cacheBudgetMb', 'Cache budget (MB)'],
                     ['cacheTtlDays', 'Cache TTL (days, 0 = forever)'],
-                    ['maxUploadMb', 'KV max file (MB)'],
-                    ['b2MaxUploadMb', 'B2 max upload (MB)'],
                   ] as const).map(([key, label]) => {
                     // Only fields relevant to the selected mode stay open:
                     // Always needs no opener count; Off needs no cache fields.
-                    // Max upload always applies. Values stay visible either way.
+                    // Values stay visible either way.
                     const fieldDisabled =
                       (key === 'popularityThreshold' && draft.cacheMode !== 'popular') ||
                       ((key === 'cacheBudgetMb' || key === 'cacheTtlDays') && draft.cacheMode === 'off');
@@ -457,25 +508,6 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                   className={`w-full rounded-full px-4 py-2 text-sm font-semibold text-white transition ${cacheDirty && !busy ? 'bg-[#16336d] hover:bg-[#102958]' : 'cursor-not-allowed bg-[#16336d] opacity-40'}`}>
                   {busy ? 'Saving…' : 'Save cache settings'}
                 </button>
-                <div className="border-t border-[#eef0ec] pt-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">KV by type</p>
-                  <div className="mt-2 grid gap-2">
-                    {(data.storage.kv.byType ?? []).map((row) => (
-                      <div key={row.type} className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold capitalize text-[#172235]">{row.type}</p>
-                          <p className="text-xs text-[#667085]">{row.cached} of {row.total} in KV · {fmtBytes(row.cachedBytes)}</p>
-                        </div>
-                        <button type="button" disabled={busy || row.cached >= row.total}
-                          onClick={() => void cacheType(row.type, 'warm')} className={pillBtn}>Warm KV</button>
-                        <button type="button" disabled={busy || row.cached === 0}
-                          onClick={() => void cacheType(row.type, 'delete')}
-                          className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">Delete KV</button>
-                      </div>
-                    ))}
-                  </div>
-                  {cacheTypeMsg && <p className="mt-2 text-xs font-semibold text-[#667085]">{cacheTypeMsg}</p>}
-                </div>
               </div>
             )}
           </Card>

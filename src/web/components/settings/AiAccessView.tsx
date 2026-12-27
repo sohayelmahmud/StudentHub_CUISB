@@ -77,7 +77,7 @@ const AREAS: Area[] = [
   { label: 'Study plans', detail: 'Plans, topics, today and progress', read: 'plans:read', write: 'plans:write' },
   { label: 'Exams', detail: 'Exam datesheet for your section', read: 'exams:read' },
   { label: 'GPA & courses', detail: 'Semesters, courses, marks, grade scale, attendance, target GPA', read: 'gpa:read', write: 'gpa:write' },
-  { label: 'Past papers', detail: 'Paper list and your saved papers', read: 'papers:read' },
+  { label: 'Past papers', detail: 'Paper list, saved papers; upload papers', read: 'papers:read', write: 'papers:write' },
   { label: 'Notes & materials', detail: 'Feed posts, slides, notes, resources; upload and post', read: 'notes:read', write: 'notes:write' },
   { label: 'CR: section deadlines', detail: 'Create, edit and delete deadlines for your section', write: 'cr:deadlines:write', cr: true },
   { label: 'CR: makeup classes', detail: 'Create, edit and delete makeup classes', write: 'cr:makeup:write', cr: true },
