@@ -114,8 +114,17 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
     case 'search':
       return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
     case 'feed':
-      // Stacked posts with a dot: the feed (Jim, 27 Dec 2026).
-      return <svg {...common}><path d="M4 5h16M4 10h16M4 15h10" /><circle cx="19" cy="19" r="1.6" fill="currentColor" stroke="none" /><path d="M4 19h7" /></svg>;
+      // Jim's exact feed SVG (27 Dec 2026), in the shared icon
+      // file like every other icon.
+      return (
+        <svg className={className} viewBox="0 0 24 24" aria-hidden={true}>
+          <g fill="currentColor">
+            <path fillOpacity=".5" d="M12.552 8a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2zm0 9a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2z" />
+            <path fillOpacity=".8" d="M12.552 5a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2zm0 9a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2z" />
+            <path d="M3.448 4.002a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1zm0 8.996a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1z" />
+          </g>
+        </svg>
+      );
     case 'sort':
       // Lines shrinking top to bottom with a down arrow: the
       // Notes slider sort button (Jim, 25 Dec 2026).

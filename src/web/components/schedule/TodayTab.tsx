@@ -144,9 +144,9 @@ export default function TodayTab({
   onSetSection?: () => void;
   onOpenProfile?: () => void;
   upcomingMakeup?: MakeupClass[];
-  // Feed under the hero (Jim, 27 Dec 2026): header, greeting,
-  // Explore and hero stay; only below the hero changes, and
-  // the profile slot becomes the post button.
+  // Feed on the Home toggle (Jim, 27 Dec 2026): header,
+  // greeting and Explore stay, the hero card goes, feed fills
+  // below, and the profile slot becomes the post button.
   feedMode?: boolean;
   feedContent?: ReactNode;
   canPost?: boolean;
@@ -272,6 +272,7 @@ export default function TodayTab({
         )}
       </header>
 
+      {!feedMode && (
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
         <div className="relative">
           <div className="flex items-center justify-between gap-2">
@@ -362,6 +363,7 @@ export default function TodayTab({
           </div>
         </div>
       </section>
+      )}
 
       {feedMode ? feedContent : (<>
       {loadError && (

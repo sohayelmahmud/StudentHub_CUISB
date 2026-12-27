@@ -19,8 +19,8 @@ import {
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
 
-// The feed lives under the Home hero (Jim, 27 Dec 2026): Home
-// toggle swaps only what sits below the hero card. Posts come
+// The feed lives on the Home toggle (Jim, 27 Dec 2026): the
+// hero card goes, feed fills below the greeting. Posts come
 // from the server, own courses only, 10 at a time, lazy on
 // scroll — never every material.
 export default function FeedPage({
