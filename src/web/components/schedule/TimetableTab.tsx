@@ -11,7 +11,7 @@ import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 import { pktToday } from '@shared/studyPlan';
-import { applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
+import { allClassesPermanentlyOffBefore, applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
@@ -449,6 +449,10 @@ export default function TimetableTab({
     ),
     ...selectedMakeup,
   ].sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
+  // Permanent off date fully passed (next day, Jim 27 Dec 2026):
+  // the empty "No classes" card goes away from Calendar.
+  const hideEmptyClasses = !selectedSlots.length
+    && allClassesPermanentlyOffBefore(schedule.slots, schedule.classExceptions ?? [], selectedDate);
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
@@ -946,6 +950,7 @@ export default function TimetableTab({
             </section>
           )}
 
+          {!hideEmptyClasses && (
           <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Classes</h2>
             {selectedSlots.length ? (
@@ -1009,7 +1014,9 @@ export default function TimetableTab({
               <Card compact dense><EmptyState>No classes{selectedDate === todayKey ? ' today' : ` on ${selectedDay}`}.</EmptyState></Card>
             )}
           </section>
+          )}
 
+          {selectedDeadlines.length > 0 && (
           <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
             {selectedDeadlines.length ? (
@@ -1026,10 +1033,9 @@ export default function TimetableTab({
                   </div>
                 ))}
               </div>
-            ) : (
-              <Card compact dense><EmptyState>No deadlines{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
-            )}
+            ) : null}
           </section>
+          )}
 
           {taskSettings.showOnCalendar && selectedOwnTasks.length > 0 && (
           <section className="mb-4">

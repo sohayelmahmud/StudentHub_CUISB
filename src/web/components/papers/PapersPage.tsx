@@ -5,18 +5,14 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
+import ExpandableSearch from '../shared/ExpandableSearch';
 import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
+import { searchNotesCourses } from '@shared/materials';
 
 export { loadRecentPapers, rememberRecentPaper } from './paperStore';
-
-function formatSize(bytes: number | null): string {
-  if (!bytes) return '';
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 const TYPE_ORDER = ['Final', 'Mid', 'Quiz'] as const;
 
@@ -173,14 +169,14 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
             </span>
           </span>
           <span className="block truncate text-[11px] text-[#667085]">
-            {[showCourse ? paper.term : null, pages ? `${pages}P` : null, paper.sizeBytes ? formatSize(paper.sizeBytes) : null].filter(Boolean).join(' - ')}
+            {[showCourse ? paper.term : null, pages ? `${pages}p` : null].filter(Boolean).join(' - ')}
           </span>
         </span>
       </button>
       <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
       {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
         className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center bg-transparent text-sm drop-shadow ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
-        style={{ minHeight: 40, minWidth: 40 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} /></button>}
+        style={{ minHeight: 40, minWidth: 40 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} /></button>}
     </div>
   );
 }
@@ -248,7 +244,7 @@ function CourseCard({
   onToggle: () => void;
   onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void;
-  pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void; knownCount?: number;
+  pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void; knownCount?: number; mine?: boolean;
 }) {
   // Other-course cards know their count from the catalogue response
   // before their papers are fetched; show it instead of no count.
@@ -268,10 +264,10 @@ function CourseCard({
         <span className="min-w-0 flex-1">
           <span className={`block break-words text-sm font-semibold leading-snug ${expanded ? 'text-white' : 'text-[#172235]'}`}>
             {code}
-            {name ? <span className={`font-normal ${expanded ? 'text-white/85' : 'text-[#667085]'}`}> · {name}</span> : null}
+            {name ? <span> · {name}</span> : null}
           </span>
           <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
-            {count === undefined ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
+            {typeCounts.length ? typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ') : count === undefined ? 'Tap to view papers' : 'No papers yet'}
           </span>
         </span>
         <Icon name="chevron" className={`h-4 w-4 shrink-0 transition ${expanded ? 'rotate-90 text-white' : 'text-[#98a2b3]'}`} />
@@ -322,8 +318,12 @@ export default function PapersPage({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadMsg, setUploadMsg] = useState('');
   const [uploading, setUploading] = useState(false);
-  const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  // Staged only (Jim, 27 Dec 2026): selecting shows the files,
+  // nothing uploads until the final Upload click.
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const handleFiles = async () => {
+    const files = stagedFiles;
+    if (files.length === 0) return;
     setUploading(true);
     setUploadMsg('');
     try {
@@ -340,6 +340,7 @@ export default function PapersPage({
       setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
     } finally {
       setUploading(false);
+      setStagedFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -411,6 +412,8 @@ export default function PapersPage({
     window.setTimeout(() => setToast(''), 1800);
   };
   const [showAll, setShowAll] = useState(false);
+  const [courseQuery, setCourseQuery] = useState('');
+  const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [savedRows, setSavedRows] = useState<StudentHubPaper[]>([]);
   useEffect(() => {
@@ -433,6 +436,23 @@ export default function PapersPage({
     papers.some((p) => p.courseCode === c.code.toUpperCase()),
   );
   const otherCourses = allCourses.filter((c) => !myCodes.includes(c.courseCode));
+  // All-courses search like Notes: my courses are searchable too
+  // (marked Your course), pool deduped by code so a course never
+  // shows twice; counts come from the catalogue / my papers.
+  const courseResults = courseQuery.trim()
+    ? searchNotesCourses(
+      myCourses,
+      CUI_BCS_COURSES,
+      otherCourses.map((c) => ({
+        code: c.courseCode,
+        name: CUI_BCS_COURSES.find((x) => x.code === c.courseCode)?.name ?? c.courseCode,
+      })),
+      courseQuery,
+    )
+    : [];
+  const knownCountFor = (code: string, mine: boolean) => mine
+    ? papers.filter((p) => p.courseCode === code).length
+    : allCourses.find((c) => c.courseCode === code)?.count ?? 0;
 
   const toggle = (code: string) => {
     if (expanded === code) {
@@ -446,47 +466,75 @@ export default function PapersPage({
         .catch(() => setFetched((prev) => ({ ...prev, [code]: [] })));
     }
   };
+  const courseCard = (code: string, name: string | undefined, mine: boolean) => (
+    <CourseCard
+      key={code}
+      code={code}
+      name={name}
+      mine={mine}
+      knownCount={knownCountFor(code, mine)}
+      papers={mine ? papers.filter((p) => p.courseCode === code) : fetched[code] ?? null}
+      expanded={expanded === code}
+      onToggle={() => toggle(code)}
+      onOpen={onOpenPaper}
+      bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
+      isAdmin={isAdmin} onUploadClick={openPicker}
+    />
+  );
 
   return (
     <main>
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div>
+      <header className="mb-4">
+        <div className="flex items-start justify-between gap-3">
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals · {papers.length} {papers.length === 1 ? 'paper' : 'papers'} for your courses</p>
-        </div>
         <div className="flex shrink-0 items-center gap-2">
           {canBookmark && (
             <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
-              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
-              <Icon name="bookmark" className="h-[20px] w-[20px]" />
+              className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+              <Icon name="bookmark" className="h-[21px] w-[21px]" strokeWidth={2.2} />
               {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
           )}
           {recent.length > 0 && (
             <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
-              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
-              <Icon name="clock" className="h-[20px] w-[20px]" />
+              className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+              <Icon name="clock" className="h-[21px] w-[21px]" strokeWidth={2.2} />
             </button>
           )}
           {isAdmin && (
             <>
               <input ref={fileInputRef} id="papers-upload-input" type="file" accept="application/pdf" multiple className="peer sr-only"
-                onChange={(e) => void handleFiles(e.target.files)} />
+                onChange={(e) => { setStagedFiles(e.target.files ? [...e.target.files] : []); setUploadMsg(''); }} />
               <label htmlFor="papers-upload-input" aria-disabled={uploading}
                 onClick={() => { if (!uploading) setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).'); }}
-                className={`shrink-0 cursor-pointer rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+                className={`cursor-pointer shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:ring-2 peer-focus-visible:ring-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
                 {uploading ? 'Uploading…' : 'Upload'}
               </label>
             </>
           )}
         </div>
+        </div>
       </header>
       {toast && <p className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
+      {stagedFiles.length > 0 && (
+        <div className="mb-3 rounded-xl border border-[#dce4f2] bg-white px-3 py-2.5">
+          {stagedFiles.map((f) => (
+            <p key={f.name} className="truncate text-xs font-semibold text-[#344054]">{f.name}</p>
+          ))}
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={uploading} onClick={() => void handleFiles()}
+              className="rounded-full bg-[#16336d] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" style={{ minHeight: 0 }}>
+              {uploading ? 'Uploading…' : `Upload ${stagedFiles.length} ${stagedFiles.length === 1 ? 'file' : 'files'}`}
+            </button>
+            <button type="button" disabled={uploading} onClick={() => setStagedFiles([])}
+              className="rounded-full px-3 py-2 text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Remove</button>
+          </div>
+        </div>
+      )}
 
       {view !== 'courses' && (
         <section className="mb-4">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${savedPapers.length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
           {(view === 'saved' ? savedPapers : recent).length ? (
             <PaperRow grid papers={view === 'saved' ? savedPapers : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
           ) : (
@@ -496,57 +544,73 @@ export default function PapersPage({
       )}
 
 
-      {view === 'courses' && myWithPapers.length > 0 && (
+      {view === 'courses' && (
         <section className="mb-4">
-          <div className="mb-1.5 flex items-center justify-between"><h2 className="text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>{otherCourses.length > 0 && <button type="button" onClick={() => setShowAll((prev) => !prev)} aria-expanded={showAll} className="text-xs font-bold text-[#16336d]">{showAll ? 'Hide' : 'Show all'}</button>}</div>
-          <div className="space-y-2">
-            {myWithPapers.map((course) => {
-              const code = course.code.toUpperCase();
-              return (
-                <CourseCard
-                  key={code}
-                  code={code}
-                  name={course.name}
-                  papers={papers.filter((p) => p.courseCode === code)}
-                  expanded={expanded === code}
-                  onToggle={() => toggle(code)}
-                  onOpen={onOpenPaper}
-                  bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
-                  isAdmin={isAdmin} onUploadClick={openPicker}
-                />
-              );
-            })}
+          <div className="relative mb-1.5 flex items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
+            <span className="flex items-center gap-2">
+              {showAll && (
+                <ExpandableSearch open={courseSearchOpen} value={courseQuery}
+                  onOpenChange={setCourseSearchOpen} onChange={setCourseQuery}
+                  placeholder="Search courses…" label="Search courses"
+                  expandedWidth="min(720px, calc(100vw - 40px))"
+                  className="absolute top-1/2 z-10 -translate-y-1/2"
+                  style={{ right: courseSearchOpen ? 0 : 132 }} />
+              )}
+              <span className="text-xs font-bold text-[#16336d]">All courses</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showAll}
+                aria-label="All courses"
+                onClick={() => {
+                  setShowAll((prev) => !prev);
+                  setCourseQuery('');
+                }}
+                className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                style={{ minHeight: 0, minWidth: 0 }}
+              >
+                <span className={`notes-all-toggle-knob absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${showAll ? 'translate-x-5' : 'translate-x-0'}`} />
+              </button>
+            </span>
           </div>
-        </section>
-      )}
-
-      {view === 'courses' && otherCourses.length > 0 && (
-        <section>
-          {myWithPapers.length === 0 && (
-            <div className="mb-1.5 flex items-center justify-between"><h2 className="text-xs font-semibold tracking-wide text-[#667085]">ALL COURSES · {otherCourses.length}</h2><button type="button" onClick={() => setShowAll((prev) => !prev)} aria-expanded={showAll} className="text-xs font-bold text-[#16336d]">{showAll ? 'Hide' : 'Show all'}</button></div>
+          {/* While searching, my courses step aside so results sit
+              right under the search box (same as Notes). */}
+          {!courseQuery.trim() && myWithPapers.length > 0 && (
+            <div className="space-y-2">
+              {myWithPapers.map((course) => courseCard(course.code.toUpperCase(), course.name, true))}
+            </div>
           )}
-          {showAll && (<>
-          <div className="space-y-2">
-            {otherCourses.map((course) => (
-              <CourseCard
-                key={course.courseCode}
-                code={course.courseCode}
-                name={CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name}
-                knownCount={course.count}
-                papers={fetched[course.courseCode] ?? null}
-                expanded={expanded === course.courseCode}
-                onToggle={() => toggle(course.courseCode)}
-                onOpen={onOpenPaper}
-                bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
-                isAdmin={isAdmin} onUploadClick={openPicker}
-              />
-            ))}
-          </div>
-          </>)}
+          {showAll && !courseQuery.trim() && (
+            otherCourses.length > 0 ? (
+              <div className={`space-y-2 ${myWithPapers.length > 0 ? 'mt-2' : ''}`}>
+                {otherCourses.map((course) => courseCard(
+                  course.courseCode,
+                  CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name,
+                  false,
+                ))}
+              </div>
+            ) : (
+              <p className={`rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085] ${myWithPapers.length > 0 ? 'mt-2' : ''}`}>
+                No other courses have papers yet. Search to browse all courses.
+              </p>
+            )
+          )}
+          {showAll && courseQuery.trim() && (
+            courseResults.length > 0 ? (
+              <div className="space-y-2">
+                {courseResults.map((course) => courseCard(course.code, course.name, course.mine))}
+              </div>
+            ) : (
+              <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
+                No matching courses.
+              </p>
+            )
+          )}
         </section>
       )}
 
-      {myWithPapers.length === 0 && otherCourses.length === 0 && (
+      {view === 'courses' && !showAll && myWithPapers.length === 0 && otherCourses.length === 0 && (
         <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
           No past papers yet.
         </p>

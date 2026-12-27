@@ -3,7 +3,7 @@ import type { ClassException, ClassStatus } from '@shared/classExceptions';
 
 export type { ClassException, ClassStatus };
 
-export type StudentHubTab = 'Today' | 'Timetable' | 'Tasks' | 'Plans' | 'Papers' | 'Gpa' | 'Target' | 'Attendance' | 'You';
+export type StudentHubTab = 'Today' | 'Timetable' | 'Tasks' | 'Plans' | 'Papers' | 'Notes' | 'Feed' | 'Gpa' | 'Target' | 'Attendance' | 'You';
 export const NULL_SECTION_SELECTION = '__studenthub_null_section__';
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -73,6 +73,9 @@ export interface RoutineSlot {
   end_time: string;
   room: string;
   teacher_name: string;
+  teacher_email?: string | null;
+  teacher_office?: string | null;
+  hybrid_teacher?: { name: string; email: string | null; office: string | null } | null;
   slot_type: string;
   course?: ScheduleCourse;
   // One-time makeup class merged into today's list (tagged in UI).
@@ -127,5 +130,5 @@ export type StudentHubUser = AuthUser;
 export const studentHubWeekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export function isStudentHubTab(value: unknown): value is StudentHubTab {
-  return value === 'Today' || value === 'Timetable' || value === 'Tasks' || value === 'Plans' || value === 'Papers' || value === 'Gpa' || value === 'Target' || value === 'Attendance' || value === 'You';
+  return value === 'Today' || value === 'Timetable' || value === 'Tasks' || value === 'Plans' || value === 'Papers' || value === 'Notes' || value === 'Feed' || value === 'Gpa' || value === 'Target' || value === 'Attendance' || value === 'You';
 }

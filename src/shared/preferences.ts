@@ -1,9 +1,9 @@
 // Per-account customization in one place: theme and mode today,
-// future keys later. (Navbar order/default keys from before
-// 22 Dec 2026 are stale: ignored on read, never written.) Stored as one JSON object per user
+// future keys later. Stored as one JSON object per user
 // (user_preferences.prefs_json) so new customizations add a key,
 // not a new table. Shared by web + worker so both validate alike.
 import { validateGridFavourites, type GridFeature } from './gridMenu.ts';
+import { validateNavbarPreference, type NavbarPreference } from './navTabs.ts';
 
 export type AppThemePref = 'glass' | 'primary'; // primary = Classic
 export type AppModePref = 'light' | 'dark';
@@ -29,6 +29,8 @@ export interface UserPreferences {
   attendance?: AttendancePreference;
   /** Starred Home grid-menu features, pinned to the menu top. */
   gridFavourites?: GridFeature[];
+  /** Navbar edit: order, unmarked slots, pair defaults. */
+  navbar?: NavbarPreference;
 }
 
 export interface AttendancePreference {
@@ -342,6 +344,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!gridFavourites) return null;
     prefs.gridFavourites = gridFavourites;
   }
+  if ('navbar' in input) {
+    const navbar = validateNavbarPreference(input.navbar);
+    if (!navbar) return null;
+    prefs.navbar = navbar;
+  }
   return prefs;
 }
 
@@ -394,6 +401,8 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (attendance) prefs.attendance = attendance;
   const gridFavourites = validateGridFavourites(input.gridFavourites);
   if (gridFavourites) prefs.gridFavourites = gridFavourites;
+  const navbar = validateNavbarPreference(input.navbar);
+  if (navbar) prefs.navbar = navbar;
   return prefs;
 }
 

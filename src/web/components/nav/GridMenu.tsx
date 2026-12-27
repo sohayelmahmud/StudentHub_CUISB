@@ -3,10 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../shared';
 import { loadMode, spreadMode, THEME_CHANGE_EVENT, type AppMode } from '@/lib/theme';
 import { gridMenuSections, toggleGridFavourite, type GridFeature } from '@shared/gridMenu';
-import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
+import { historyStateWith, isBottomSheetTrapEntry, tabSearch } from '@shared/backNavigation';
+import { unmarkedNavPages, type NavbarPreference } from '@shared/navTabs';
+import { destinationMeta, pairLevelFor, type NavDestination } from '@shared/secondaryNav';
+import NavbarEditPage from './NavbarEditPage';
 import {
   fetchPreferences, hasPendingPreferenceSync, loadGridFavourites,
-  saveGridFavourites, syncGridFavourites,
+  loadNavbarPreference, saveGridFavourites, saveNavbarPreference,
+  syncGridFavourites, syncNavbarPreference, NAVBAR_CHANGE_EVENT,
 } from '@/lib/studentHubApi';
 
 // Home grid menu (Jim, 21-22 Dec 2026): grid icon top-left of
@@ -36,6 +40,8 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   const [mode, setMode] = useState<AppMode>(loadMode);
   const [toast, setToast] = useState('');
   const [favourites, setFavourites] = useState<GridFeature[]>(() => loadGridFavourites(userId));
+  const [navbarPref, setNavbarPref] = useState<NavbarPreference>(() => loadNavbarPreference(userId));
+  const [editNavbarOpen, setEditNavbarOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const trapId = useRef(`grid-menu-${Math.random().toString(36).slice(2)}`);
   const trapActive = useRef(false);
@@ -54,18 +60,28 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   // waiting to sync (offline star) — that one pushes instead.
   useEffect(() => {
     setFavourites(loadGridFavourites(userId));
-    if (!userId) return;
+    setNavbarPref(loadNavbarPreference(userId));
+    const refreshNavbar = () => setNavbarPref(loadNavbarPreference(userId));
+    window.addEventListener(NAVBAR_CHANGE_EVENT, refreshNavbar);
+    if (!userId) return () => window.removeEventListener(NAVBAR_CHANGE_EVENT, refreshNavbar);
     if (hasPendingPreferenceSync(userId, 'gridFavourites')) {
       void syncGridFavourites(userId, loadGridFavourites(userId)).catch(() => {});
-      return;
+    }
+    if (hasPendingPreferenceSync(userId, 'navbar')) {
+      void syncNavbarPreference(userId, loadNavbarPreference(userId)).catch(() => {});
     }
     let cancelled = false;
     void fetchPreferences(userId).then((prefs) => {
-      if (cancelled || !prefs?.gridFavourites) return;
-      saveGridFavourites(userId, prefs.gridFavourites);
-      setFavourites(prefs.gridFavourites);
+      if (cancelled || !prefs) return;
+      if (prefs.gridFavourites && !hasPendingPreferenceSync(userId, 'gridFavourites')) {
+        saveGridFavourites(userId, prefs.gridFavourites);
+        setFavourites(prefs.gridFavourites);
+      }
+      if (prefs.navbar && !hasPendingPreferenceSync(userId, 'navbar')) {
+        saveNavbarPreference(userId, prefs.navbar);
+      }
     }).catch(() => {});
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.removeEventListener(NAVBAR_CHANGE_EVENT, refreshNavbar); };
   }, [userId]);
 
   // Phone back closes the menu first, staying on Home; closing
@@ -116,6 +132,17 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
     }
     showToast(feature === 'timer' ? 'Timer — coming soon' : 'Resources — coming soon');
   };
+  const openNavPage = (destination: NavDestination) => {
+    const meta = destinationMeta(destination);
+    close();
+    if (meta.action.kind !== 'tab') { showToast(meta.action.message); return; }
+    navigate(`/${tabSearch(meta.action.tab)}`, {
+      state: {
+        activeTab: meta.action.tab, seeded: true,
+        pairLevel: pairLevelFor(destination, navbarPref.defaults),
+      },
+    });
+  };
   const star = (feature: GridFeature) => {
     const next = toggleGridFavourite(favouritesRef.current, feature);
     setFavourites(next);
@@ -154,7 +181,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
       <button
         type="button" aria-label="More features" aria-haspopup="menu" aria-expanded={open}
         title="More features" onClick={() => { if (open) close(); else setOpen(true); }}
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90"
+        className="flex h-9 w-9 items-center justify-center text-[#16336d] transition-transform duration-300 active:scale-90"
       >
         <Icon name="grid" className="h-[20px] w-[20px]" />
       </button>
@@ -206,17 +233,36 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
             {/* Middle section: starred features above More
                 features; More features opens the nested list. */}
             <div className="mt-3">
+              {/* Unmarked navbar pairs: both pages here, above
+                  More features, no star needed (Jim, 27 Dec). */}
+              {(unmarkedNavPages(navbarPref) as NavDestination[]).map((destination) => {
+                const meta = destinationMeta(destination);
+                return (
+                  <button key={destination} type="button" className={row}
+                    onClick={() => openNavPage(destination)}>
+                    <Icon name={meta.icon as IconName} className="h-[22px] w-[22px] shrink-0" />
+                    <span className="whitespace-nowrap">{meta.label}</span>
+                  </button>
+                );
+              })}
               {sections.favourites.map((feature) => featureRow(feature, false))}
               <button
                 type="button" className={row} aria-haspopup="menu"
                 onClick={() => setFeaturesOpen(true)}
               >
-                <Icon name="more" className="h-[22px] w-[22px] shrink-0 rotate-90" />
+                <Icon name="more" className="h-[22px] w-[22px] shrink-0" />
                 <span className="flex-1 whitespace-nowrap">More features</span>
               </button>
             </div>
-            {/* Last section: Settings */}
+            {/* Last section: Edit navbar above Settings */}
             <div className="mt-3">
+              <button
+                type="button" className={row}
+                onClick={() => { close(); setEditNavbarOpen(true); }}
+              >
+                <Icon name="sliders" className="h-[22px] w-[22px] shrink-0" />
+                <span className="whitespace-nowrap">Edit navbar</span>
+              </button>
               <button
                 type="button" className={row}
                 onClick={() => {
@@ -232,6 +278,9 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
             )}
           </div>
         </>
+      )}
+      {editNavbarOpen && (
+        <NavbarEditPage userId={userId} onClose={() => setEditNavbarOpen(false)} />
       )}
       {toast && (
         <p role="status" className="fixed bottom-28 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow-lg">

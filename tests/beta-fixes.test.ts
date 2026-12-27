@@ -106,15 +106,23 @@ test('signup consent small text under Create Account, no checkbox', () => {
   assert.doesNotMatch(auth, />essential cookies<\/Link>/, 'essential cookies is plain text, not a link');
 });
 
-test('paper thumbnails are concurrency/cache capped and never SW-cache full PDFs', () => {
-  const page = read('src/web/components/papers/PapersPage.tsx');
-  assert.match(page, /const THUMB_CACHE_MAX = 60;/);
-  assert.match(page, /const THUMB_CONCURRENCY = 2;/);
-  assert.match(page, /while \(thumbCache\.size > THUMB_CACHE_MAX\)/);
-  assert.match(page, /cache: 'no-store'/);
-  assert.match(page, /if \(!response\.ok\) return null;/);
-  assert.match(page, /loadingTask\.destroy\(\)/);
-  assert.match(page, /ACCOUNT_CHANGE_EVENT, \(\) => thumbCache\.clear\(\)/);
+test('thumbnails background-generated, local cache max 50, never SW-cache full PDFs', () => {
+  const thumbs = read('src/web/lib/thumbnails.ts');
+  assert.match(thumbs, /const MAX = 50;/);
+  assert.match(thumbs, /indexedDB\.open\('studenthub-thumbs'/);
+  assert.match(thumbs, /cache: 'no-store'/);
+  assert.match(thumbs, /if \(!response\.ok\) return null;/);
+  assert.match(thumbs, /loading\.destroy\(\)/);
+  assert.match(thumbs, /ACCOUNT_CHANGE_EVENT, \(\) => memory\.clear\(\)/);
+  const papers = read('src/web/components/papers/PapersPage.tsx');
+  assert.doesNotMatch(papers, /prefetchDocThumbs|useDocThumb/);
+  assert.match(papers, /new IntersectionObserver/);
+  assert.doesNotMatch(papers, /formatSize/);
+  // Load order: Home, feed thumbnails, then BFS (27 Dec 2026).
+  const hub = read('src/web/pages/StudentHub.tsx');
+  assert.ok(hub.indexOf('warmFeedThumbs') < hub.indexOf('prefetchOnIdle(['),
+    'feed thumbnails warm before BFS prefetch starts');
+  assert.doesNotMatch(thumbs, /requestIdleCallback/, 'no idle wait before thumbnail download');
 });
 
 test('paper viewer renders pages lazily and destroys its document', () => {
@@ -158,7 +166,7 @@ test('SW update reload waits for dirty forms', () => {
 
 test('top margin reduced on all pages, status bar follows theme top colour', () => {
   const hub = read('src/web/pages/StudentHub.tsx');
-  assert.match(hub, /'pb-6 pt-3' : activeTab === 'Today' \? 'pb-32 pt-2' : activeTab === 'Attendance' \? 'pb-32 pt-0' : 'pb-32 pt-3'/);
+  assert.match(hub, /'pb-6 pt-3' : activeTab === 'Today' \|\| activeTab === 'Feed' \? 'pb-32 pt-2' : activeTab === 'Attendance' \? 'pb-32 pt-0' : 'pb-32 pt-3'/);
   const theme = read('src/web/lib/theme.ts');
   assert.match(theme, /glass: \{ light: '#c7dbfb', dark: '#16233d' \}/);
   assert.match(theme, /primary: \{ light: '#f3f4f1', dark: '#10141c' \}/);

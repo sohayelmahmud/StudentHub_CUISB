@@ -64,6 +64,20 @@ export function exceptionCoversDate(
     return !exception.endDate || date <= exception.endDate;
 }
 
+// Every slot permanently off, and the off date has fully passed:
+// off from 27 Dec takes effect 28 Dec, not on the 27th itself
+// (Jim, 27 Dec 2026). Hero exam switch and Calendar's empty
+// classes card both use this.
+export function allClassesPermanentlyOffBefore(
+    slots: ExceptionSlotLike[],
+    exceptions: ClassException[],
+    date: string,
+): boolean {
+    return slots.length > 0 && slots.every((slot) =>
+        exceptions.some((e) => e.type === 'off' && e.permanent && e.startDate < date
+            && exceptionMatchesSlot(e, slot)));
+}
+
 function exceptionMatchesSlot(exception: ClassException, slot: ExceptionSlotLike): boolean {
     if (exception.slotId && exception.slotId === slot.id) return true;
     return exception.courseCode.toUpperCase() === slot.course_code.toUpperCase()
