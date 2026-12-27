@@ -763,3 +763,8 @@ html[data-mode="dark"] .post-form { background: linear-gradient(180deg,#0b1220 0
 .post-form .post-select:focus, .post-form .post-input:focus { border:0 !important; outline:none !important; box-shadow:none !important; }
 html[data-mode="dark"] .post-form select, html[data-mode="dark"] .post-form input, html[data-mode="dark"] .post-form textarea { background-color:transparent; }
 html[data-mode="dark"] .post-form .post-addbar { background:rgba(24,35,56,.96) !important; border-color:rgba(190,205,230,.14) !important; }
+
+/* Teacher field readable in dark; list overlays caption. */
+html[data-mode="dark"] .post-form .teacher-row, html[data-mode="dark"] .post-form .teacher-input,
+html[data-mode="dark"] .post-form .teacher-input::placeholder { color:#9db8e8 !important; }
+.post-form button:focus, .post-form button:focus-visible { outline:none !important; box-shadow:none !important; }

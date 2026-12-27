@@ -5,6 +5,7 @@ import {
 } from '@shared/materials';
 import { Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import OverlayPicker from '../shared/OverlayPicker';
 import {
   createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, updateMaterial, updateMaterialPost, type TeacherChoice,
 } from './materialStore';
@@ -186,7 +187,6 @@ export default function PostForm({
 
   const update = (key: number, patch: Partial<Attachment>) =>
     setAttachments((prev) => prev.map((a) => a.key === key ? { ...a, ...patch } : a));
-  const selectClass = 'post-select min-w-0 appearance-none bg-transparent pr-5 text-sm font-bold text-[#172235]';
   return (
     <main className="post-form fixed inset-0 z-40 overflow-y-auto px-5 pb-32 pt-4">
       <div className="mx-auto max-w-[560px]">
@@ -213,31 +213,25 @@ export default function PostForm({
         </div>
 
         <div className="mt-3 flex items-center gap-[22px] border-b border-[#e7e8e3] pb-2">
-          <span className="relative flex min-w-0 flex-1 items-center">
-            <select aria-label="Course" value={course} onChange={(e) => setCourse(e.target.value)} className={`${selectClass} w-full truncate`}>
-              {courses.map((entry) => (
-                <option key={entry.code} value={entry.code}>{entry.name}</option>
-              ))}
-            </select>
-            <Icon name="chevron-down" className="pointer-events-none absolute right-0 h-[15px] w-[15px] text-[#98a2b3]" />
+          <span className="min-w-0 flex-1">
+            <OverlayPicker plain hideLabel label="Course" value={course} placeholder="Course"
+              options={courses.map((entry) => ({ value: entry.code, label: entry.name }))}
+              onChange={setCourse} />
           </span>
-          <span className="relative flex shrink-0 items-center">
-            <select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as MaterialKind)} className={selectClass}>
-              {MATERIAL_KINDS.map((entry) => (
-                <option key={entry.kind} value={entry.kind}>{entry.label}</option>
-              ))}
-            </select>
-            <Icon name="chevron-down" className="pointer-events-none absolute right-0 h-[15px] w-[15px] text-[#98a2b3]" />
+          <span className="w-[104px] shrink-0">
+            <OverlayPicker plain hideLabel label="Type" value={kind} placeholder="Type"
+              options={MATERIAL_KINDS.map((entry) => ({ value: entry.kind, label: entry.label }))}
+              onChange={(value) => setKind(value as MaterialKind)} />
           </span>
         </div>
 
-        <div ref={teacherBoxRef} className="border-b border-[#e7e8e3]">
-          <div className="flex items-center gap-[9px] py-2 text-[#16336d]">
+        <div ref={teacherBoxRef} className="relative border-b border-[#e7e8e3]">
+          <div className="teacher-row flex items-center gap-[9px] py-2 text-[#16336d]">
             <Icon name="users" className="h-[19px] w-[19px] shrink-0" />
             <input value={teacherText} aria-label="Add teacher" placeholder="Add teacher"
               onFocus={() => setTeacherOpen(true)}
               onChange={(e) => { setTeacherText(e.target.value); setTeacher(null); setTeacherOpen(true); }}
-              className="post-input min-w-0 flex-1 bg-transparent text-sm font-bold text-[#16336d] placeholder:font-bold placeholder:text-[#16336d]" />
+              className="post-input teacher-input min-w-0 flex-1 bg-transparent text-sm font-bold text-[#16336d] placeholder:font-bold placeholder:text-[#16336d]" />
             {teacherText && (
               <button type="button" aria-label="Clear teacher" style={{ minHeight: 0, minWidth: 0 }}
                 onClick={() => { setTeacherText(''); setTeacher(null); }}>
@@ -246,13 +240,12 @@ export default function PostForm({
             )}
           </div>
           {teacherOpen && (
-            <div className="max-h-52 overflow-y-auto pb-2">
+            <div className="picker-overlay absolute left-0 right-0 top-full z-30 max-h-52 overflow-y-auto rounded-b-2xl px-3 pb-2 shadow-[0_16px_40px_rgba(16,24,40,0.22)]">
               {teachers.map((entry) => (
                 <button key={entry.id} type="button"
                   onClick={() => { setTeacher(entry); setTeacherText(entry.name); setTeacherOpen(false); }}
                   className="flex w-full items-center justify-between py-2 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
                   <span>{entry.name}</span>
-                  {entry.linked && <span className="text-xs font-bold text-[#16336d]">This course</span>}
                 </button>
               ))}
               {teachers.length === 0 && teacherText.trim() && (
@@ -269,7 +262,7 @@ export default function PostForm({
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
 
         {attachments.length > 0 && (
-          <p className="mb-0 mt-2 text-xs font-bold uppercase tracking-[0.06em] text-[#98a2b3]">
+          <p style={{ marginTop: 'max(24px, calc(50dvh - 270px))' }} className="mb-0 text-xs font-bold uppercase tracking-[0.06em] text-[#98a2b3]">
             {attachments.length} attachment{attachments.length === 1 ? '' : 's'}
           </p>
         )}

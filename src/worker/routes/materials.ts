@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { AppContext, Env } from '../types';
 import { isOwner } from '../cr.ts';
+import { canonSection } from '../../shared/crSections.ts';
+import { ensureTeacherTables } from '../utils/teachers.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
@@ -397,16 +399,30 @@ materialRoutes.post('/api/materials/:id/save', async (c) => {
 materialRoutes.get('/api/materials/teachers', async (c) => {
     if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
     await ensureMaterialsSchema(c.env.gpa_db);
+    await ensureTeacherTables(c.env.gpa_db).catch(() => {});
     const course = cleanCourseId(c.req.query('course')) ?? '';
     const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    // The student's own current teacher for this course (their
+    // section's timetable slot) ranks first (Jim, 27 Dec 2026).
+    const user = c.get('user');
+    const canon = canonSection(user?.section, user?.semester);
+    const variants = [...new Set([user?.section, canon, canon?.replace(/^\d+/, '')]
+        .filter(Boolean).map((v) => String(v).toUpperCase()))];
+    const marks = variants.map(() => '?').join(',');
     const rows = await c.env.gpa_db.prepare(
         `SELECT t.id, t.name, t.designation,
                 EXISTS (SELECT 1 FROM teacher_courses tc
-                        WHERE tc.teacher_id = t.id AND UPPER(tc.course_code) = ?) AS linked
+                        WHERE tc.teacher_id = t.id AND UPPER(tc.course_code) = ?) AS linked,
+                EXISTS (SELECT 1 FROM routine_slots s
+                        WHERE UPPER(s.program) = ? AND s.semester = ?
+                          AND UPPER(s.course_code) = ?
+                          ${variants.length ? `AND UPPER(s.section) IN (${marks})` : 'AND 0'}
+                          AND (s.teacher_id = t.id OR LOWER(s.teacher_name) = LOWER(t.name))) AS current
          FROM teachers t
          WHERE (? = '' OR LOWER(t.name) LIKE '%' || ? || '%')
-         ORDER BY linked DESC, t.name ASC LIMIT 30`,
-    ).bind(course, q, q).all<{ id: number; name: string; designation: string | null; linked: number }>()
+         ORDER BY current DESC, linked DESC, t.name ASC LIMIT 30`,
+    ).bind(course, (user?.program ?? '').toUpperCase(), user?.semester ?? -1, course, ...variants, q, q)
+        .all<{ id: number; name: string; designation: string | null; linked: number }>()
         .catch(() => ({ results: [] as { id: number; name: string; designation: string | null; linked: number }[] }));
     return c.json({ teachers: (rows.results ?? []).map((r) => ({
         id: r.id, name: r.name, designation: r.designation, linked: Boolean(r.linked),
