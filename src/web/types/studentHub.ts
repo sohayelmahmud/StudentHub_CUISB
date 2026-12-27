@@ -74,6 +74,8 @@ export interface RoutineSlot {
   room: string;
   teacher_name: string;
   teacher_email?: string | null;
+  teacher_office?: string | null;
+  hybrid_teacher?: { name: string; email: string | null; office: string | null } | null;
   slot_type: string;
   course?: ScheduleCourse;
   // One-time makeup class merged into today's list (tagged in UI).

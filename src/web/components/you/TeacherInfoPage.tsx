@@ -30,12 +30,18 @@ export default function TeacherInfoPage({
     if (!teacher || teacher.trim().toUpperCase() === 'HYBRID') continue;
     slotsByTeacher.set(teacher, [...(slotsByTeacher.get(teacher) ?? []), slot]);
   }
-  const teacherNames = [...slotsByTeacher.keys()];
-  const hybridCourses = [...new Set(
-    schedule.slots
-      .filter((slot) => slot.teacher_name?.trim().toUpperCase() === 'HYBRID')
-      .map((slot) => getCourseTitle(slot, schedule)),
-  )];
+  // Hybrid teacher (Jim, 27 Dec 2026): shown with name/email/office,
+  // no class time needed.
+  const hybridTeachers = new Map<string, { email: string | null; office: string | null; courses: string[] }>();
+  for (const slot of schedule.slots) {
+    if (!slot.hybrid_teacher) continue;
+    const entry = hybridTeachers.get(slot.hybrid_teacher.name)
+      ?? { email: slot.hybrid_teacher.email, office: slot.hybrid_teacher.office, courses: [] };
+    const title = `${getCourseTitle(slot, schedule)} (hybrid)`;
+    if (!entry.courses.includes(title)) entry.courses.push(title);
+    hybridTeachers.set(slot.hybrid_teacher.name, entry);
+  }
+  const teacherNames = [...slotsByTeacher.keys(), ...[...hybridTeachers.keys()].filter((name) => !slotsByTeacher.has(name))];
 
   return (
     <main className="min-h-[calc(100vh-48px)]">
@@ -43,7 +49,7 @@ export default function TeacherInfoPage({
 <BackButton onClick={onBack} aria-label="Back to You" />
         <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Teacher info</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">{teacherNames.length} {teacherNames.length === 1 ? 'teacher' : 'teachers'}{hybridCourses.length ? ` · ${hybridCourses.join(', ')} (hybrid)` : ''}</p>
+          <p className="mt-0.5 text-sm text-[#667085]">{teacherNames.length} {teacherNames.length === 1 ? 'teacher' : 'teachers'}</p>
         </div>
       </header>
 
@@ -53,8 +59,12 @@ export default function TeacherInfoPage({
         <div className="space-y-2">
           {teacherNames.map((teacher, index) => {
             const teacherSlots = slotsByTeacher.get(teacher) ?? [];
-            const courseTitles = [...new Set(teacherSlots.map((slot) => getCourseTitle(slot, schedule)))];
-            const email = teacherSlots.find((slot) => slot.teacher_email)?.teacher_email ?? null;
+            const hybrid = hybridTeachers.get(teacher);
+            const courseTitles = teacherSlots.length
+              ? [...new Set(teacherSlots.map((slot) => getCourseTitle(slot, schedule)))]
+              : hybrid?.courses ?? [];
+            const email = teacherSlots.find((slot) => slot.teacher_email)?.teacher_email ?? hybrid?.email ?? null;
+            const office = teacherSlots.find((slot) => slot.teacher_office)?.teacher_office ?? hybrid?.office ?? null;
             const expanded = expandedTeacher === teacher;
 
             return (
@@ -83,8 +93,9 @@ export default function TeacherInfoPage({
                   <div className="space-y-3 border-t border-[#eef0ec] px-3 py-3">
                     <section>
                       <h2 className="text-[10px] font-semibold tracking-[0.14em] text-[#667085]">OFFICE</h2>
-                      <p className="mt-1.5 text-sm text-[#344054]">Not listed</p>
+                      <p className="mt-1.5 text-sm text-[#344054]">{office ?? 'Not listed'}</p>
                     </section>
+                    {teacherSlots.length ? (
                     <section>
                       <h2 className="text-[10px] font-semibold tracking-[0.14em] text-[#667085]">CLASSES</h2>
                       {teacherSlots.length ? (
@@ -104,6 +115,7 @@ export default function TeacherInfoPage({
                         </ul>
                       ) : <p className="mt-1.5 text-sm text-[#667085]">No class times listed.</p>}
                     </section>
+                    ) : null}
                   </div>
                 )}
               </Card>
