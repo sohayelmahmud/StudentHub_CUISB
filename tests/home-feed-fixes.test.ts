@@ -38,3 +38,16 @@ test('permanent off takes effect next day, not on the off date', () => {
   const uncovered = { ...slot, id: 's2', course_code: 'CSC102' };
   assert.equal(allClassesPermanentlyOffBefore([slot, uncovered, hybrid], ex, '2026-12-28'), false);
 });
+
+import { examGapLabel } from '../src/shared/studyPlan.ts';
+
+test('exam gap counts full free days between exams', () => {
+  assert.equal(examGapLabel('2026-12-31', '2027-01-02'), '1 day gap');
+  assert.equal(examGapLabel('2027-01-02', '2027-01-05'), '2 days gap');
+  assert.equal(examGapLabel('2027-01-05', '2027-01-06'), 'No gap');
+  assert.equal(examGapLabel('2027-01-05', '2027-01-05'), 'Same day');
+  const card = read('src/web/components/exams/ExamCard.tsx');
+  assert.match(card, /examGapLabel\(previousExam\.date, exam\.date\)/);
+  assert.match(card, /whitespace-nowrap/);
+  assert.match(read('src/web/index.css'), /font-variant-numeric: tabular-nums/);
+});

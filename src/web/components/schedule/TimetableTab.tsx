@@ -925,7 +925,7 @@ export default function TimetableTab({
               <div className="space-y-2">
                 {selectedExams.map((exam) => (
                   <div key={`${exam.courseCode}-${exam.date}`} className={`flex items-stretch gap-2 exam-surface rounded-xl border px-3 py-2.5 ${selectedDate < todayKey ? 'opacity-55' : ''}`}>
-                    <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
+                    <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
                       {formatStudentHubTime(exam.startTime)}
                       <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">{formatStudentHubTime(exam.endTime)}</span>
                     </div>
@@ -960,7 +960,7 @@ export default function TimetableTab({
               key={slot.id}
               className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(23,34,53,0.03)] ${slot.classStatus === 'cancelled' ? 'opacity-55' : ''}`}
             >
-              <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
+              <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
                 {formatStudentHubTime(slot.start_time)}
                 <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">{formatStudentHubTime(slot.end_time)}</span>
               </div>

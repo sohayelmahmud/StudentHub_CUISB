@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
-import { diffDays, pktToday } from '@shared/studyPlan';
+import { diffDays, examGapLabel, pktToday } from '@shared/studyPlan';
 
 function formatExamDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -43,15 +43,21 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers, restOnly
       )}
     </div>
     <div className="mt-2 space-y-2">
-      {(restOnly ? shown : showAllExams ? upcoming : [nextExam]).map((exam) => {
+      {(restOnly ? shown : showAllExams ? upcoming : [nextExam]).map((exam, index) => {
+        const previousExam = restOnly ? upcoming[index] : upcoming[index - 1];
         const past = exam.date < todayIso;
         return (
-          <div key={exam.courseCode} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
-            <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
+          <div key={`${exam.courseCode}-${exam.date}-${exam.startTime}`} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
+            <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
               {formatExamDate(exam.date)}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
                 {formatStudentHubTime(exam.startTime)}
               </span>
+              {restOnly && previousExam && (
+                <span className="mt-0.5 block text-[10px] font-semibold text-[#a06a2c]">
+                  {examGapLabel(previousExam.date, exam.date)}
+                </span>
+              )}
             </div>
             <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#b8864b]" />
             <div className="min-w-0 flex-1">

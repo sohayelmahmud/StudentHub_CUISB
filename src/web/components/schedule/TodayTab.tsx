@@ -230,10 +230,11 @@ export default function TodayTab({
       <div className="mt-2 space-y-2">
         {upcomingMakeup.map((makeup) => (
           <div key={makeup.id} className="flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0">
-            <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
+            <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
               {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${makeup.date}T12:00:00`))}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                {formatStudentHubTime(makeup.start)} – {formatStudentHubTime(makeup.end)}
+                {formatStudentHubTime(makeup.start)}
+                <span className="block">{formatStudentHubTime(makeup.end)}</span>
               </span>
             </div>
             <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#c48b45]" />
@@ -451,7 +452,7 @@ export default function TodayTab({
                   key={slot.id}
                   className={`flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0 ${slot.classStatus === 'cancelled' ? 'opacity-55' : ''}`}
                 >
-                  <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
+                  <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
                     {formatStudentHubTime(slot.start_time)}
                     <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
                       {formatStudentHubTime(slot.end_time)}
