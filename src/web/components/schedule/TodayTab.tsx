@@ -8,7 +8,7 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import GridMenu from '../nav/GridMenu';
-import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
+import { allClassesPermanentlyOffBefore, applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { weekdayOfDate } from '@shared/makeup';
 import { pktToday } from '@shared/studyPlan';
 
@@ -196,15 +196,10 @@ export default function TodayTab({
   // Classes permanently off and that date has passed (Jim,
   // 27 Dec 2026): hero shows the next exam, golden card below
   // shows the rest. Every slot must be covered by a permanent
-  // off exception that has started.
+  // off exception whose date has fully passed (next day).
   const todayIso = pktToday();
   const exceptions = schedule.classExceptions ?? [];
-  const allClassesOff = schedule.slots.length > 0 && schedule.slots.every((slot) =>
-    exceptions.some((e) => e.type === 'off' && e.permanent && e.startDate <= todayIso
-      && (e.slotId === slot.id
-        || (e.courseCode.toUpperCase() === slot.course_code.toUpperCase()
-          && e.day.slice(0, 3).toLowerCase() === slot.day_of_week.slice(0, 3).toLowerCase()
-          && e.start === slot.start_time && e.end === slot.end_time))));
+  const allClassesOff = allClassesPermanentlyOffBefore(schedule.slots, exceptions, todayIso);
   const upcomingExams = exams.filter((exam) => exam.date >= todayIso);
   const heroExam = allClassesOff ? upcomingExams[0] : undefined;
   const examDays = heroExam

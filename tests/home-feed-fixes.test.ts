@@ -19,3 +19,13 @@ test('27 Dec six fixes', () => {
   assert.match(hub, /BFS from Home/);
   assert.match(hub, /requestIdleCallback\(refresh/);
 });
+
+import { allClassesPermanentlyOffBefore } from '../src/shared/classExceptions.ts';
+
+test('permanent off takes effect next day, not on the off date', () => {
+  const slot = { id: 's1', course_code: 'CSC241', day_of_week: 'Monday', start_time: '08:30', end_time: '10:00', room: '1' };
+  const ex = [{ id: 'e1', program: 'BCS', semester: 2, section: null, slotId: 's1', courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'off' as const, startDate: '2026-12-27', endDate: null, permanent: true, note: '', link: '' }];
+  assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-27'), false);
+  assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-28'), true);
+  assert.equal(allClassesPermanentlyOffBefore([], ex, '2026-12-28'), false);
+});
