@@ -75,7 +75,8 @@ test('token search: AND across title/details/label/course, partial, case-insensi
 });
 
 test('row meta: label, PDF and size, or Link', () => {
-  assert.equal(materialMeta(material({})), 'Lectures 11–17 · PDF · 2.3 MB');
+  assert.equal(materialMeta(material({ pageCount: 26 })), 'Lectures 11–17 · 26p');
+  assert.equal(materialMeta(material({})), 'Lectures 11–17');
   assert.equal(
     materialMeta(material({ label: null, hasFile: false, linkUrl: 'https://example.com', sizeBytes: null })),
     'Link',
@@ -85,7 +86,7 @@ test('row meta: label, PDF and size, or Link', () => {
 test('owner-only add/edit UI logic', () => {
   assert.equal(canManageMaterials(true), true);
   assert.equal(canManageMaterials(false), false);
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /canManageMaterials\(isOwner\)/);
   assert.match(page, /canAdd=\{canManage && !isAll\}/);
 });
@@ -128,7 +129,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v104/);
+  assert.match(sw, /studenthub-shell-v131/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -167,7 +168,7 @@ test('all-courses search includes my own courses, deduped and marked', () => {
   // No duplicates anywhere in a broad search.
   const broad = searchNotesCourses(mine, catalogue, materialCourses, 'c');
   assert.equal(new Set(broad.map((c) => c.code)).size, broad.length);
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /searchNotesCourses\(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery\)/);
   assert.match(page, /Your course/);
 });
@@ -181,7 +182,7 @@ test('material row icon: PDF for files, link only for link resources', () => {
     'link',
   );
   // One MaterialRow renders course, saved and recent rows.
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /materialIconName\(material\)/);
   assert.doesNotMatch(page, /KIND_ICON/);
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
@@ -216,7 +217,7 @@ test('material sort: recent first default, oldest, title both ways', () => {
     [1, 2],
   );
   // Slider sort button + menu + remembered choice are wired.
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /aria-label="Sort materials"/);
   assert.match(page, /sortMaterials\(/);
   assert.match(page, /loadMaterialSort\(userId\)/);
@@ -225,7 +226,7 @@ test('material sort: recent first default, oldest, title both ways', () => {
 });
 
 test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   const papers = readFileSync(new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
   const store = readFileSync(new URL('../src/web/components/notes/materialStore.ts', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
@@ -236,10 +237,11 @@ test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
   assert.doesNotMatch(page, /sort === 'recent'\s*\?/);
   assert.match(css, /html\[data-mode="dark"\] \.notes-sort-btn \{/);
 
-  // F: subtitle first part line 1, rest line 2, both pages.
-  assert.match(page, /<span className="block whitespace-nowrap">Slides, notes and resources by course<\/span>/);
-  assert.match(papers, /<span className="block whitespace-nowrap">Previous quizzes, mids and finals<\/span>/);
-  assert.match(papers, /for your courses<\/span>/);
+  // F: Notes subheader removed (Jim, 27 Dec 2026), header stays;
+  // Papers subheadings removed (Jim, 27 Dec 2026).
+  assert.doesNotMatch(page, /Slides, notes and resources by course/);
+  assert.doesNotMatch(papers, /Previous quizzes, mids and finals/);
+  assert.match(papers, /YOUR COURSES/);
 
   // G: row menu is fixed and flips above near the viewport
   // bottom, so the last row is not clipped by the card.
@@ -253,7 +255,7 @@ test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
   assert.match(page, /saveRecentMaterials\(userId, serverRecents\)/);
   assert.match(store, /export function saveRecentMaterials[\s\S]*?ownerScopedKey\(RECENT_KEY, ownerId\)/);
   assert.doesNotMatch(page, /eslint-disable/);
-  assert.match(page, /\}, \[materials, myCourses\]\);/);
+  assert.match(page, /\}, \[counts, myCourses\]\);/);
 
   // Resource edit validation: clearing the only link is caught
   // in-form; a PDF resource may switch, a chosen PDF may replace.
@@ -278,7 +280,7 @@ test('material edit sheet Save keeps focus so the tap cannot miss', () => {
   // onMouseDown preventDefault; the material sheet must too,
   // and a failed save's error must sit at the top, visible
   // above the keyboard, not below the last field.
-  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   const sheet = page.slice(page.indexOf('function MaterialSheet'));
   assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{onClose\}/);
   assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{\(\) => void save\(\)\}/);

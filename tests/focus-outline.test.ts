@@ -11,8 +11,8 @@ test('no square focus outline on searchbars/forms (Jim, 26 Dec 2026)', () => {
   assert.doesNotMatch(css, /outline-offset/);
   // Fields: no outline, navy border is the indication.
   assert.match(css, /:where\(input, select, textarea\):focus \{\s*outline: none;\s*border-color: #16336d;/);
-  // Search pill rings as one rounded piece.
-  assert.match(css, /\.notes-search:focus-within \{\s*box-shadow: 0 0 0 2px #16336d;/);
+  // Search bar: no outline or ring at all (Jim, 27 Dec 2026).
+  assert.match(css, /\.notes-search:focus-within \{\s*box-shadow: none;\s*outline: none;/);
   // Buttons/links keep a visible ring that follows their radius.
   assert.match(css, /:where\(button, a\[href\], \[tabindex\]\):focus-visible \{\s*outline: none;\s*box-shadow: 0 0 0 2px #16336d;/);
   // Dark variants exist.

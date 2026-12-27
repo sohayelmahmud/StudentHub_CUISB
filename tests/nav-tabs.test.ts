@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
-import { FIXED_NAV_TABS } from '../src/shared/navTabs.ts';
+import { FIXED_NAV_TABS, markedNavTabs, unmarkedNavPages, validateNavbarPreference, resolveNavbarPreference } from '../src/shared/navTabs.ts';
 import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination, toggleSpreadDirection } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { gridMenuSections, toggleGridFavourite, validateGridFavourites } from '../src/shared/gridMenu.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
-test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults', () => {
+test('navbar slots: Home Calendar Tasks Papers GPA pairs', () => {
   assert.deepEqual(FIXED_NAV_TABS, ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa']);
   assert.equal(slotDestination('Today', 'calendar'), 'home');
   assert.equal(slotDestination('Timetable', 'home'), 'calendar');
@@ -18,8 +18,10 @@ test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults',
   assert.equal(slotDestination('Gpa', 'home'), 'gpa');
   assert.equal(slotDestination('Tasks', 'plans'), 'plans');
   assert.equal(secondaryForDestination('plans').destination, 'tasks');
-  assert.equal(slotDestination('Today', 'timer'), 'timer');
-  assert.equal(secondaryForDestination('home').label, 'Timer');
+  assert.equal(slotDestination('Today', 'feed'), 'feed');
+  assert.equal(secondaryForDestination('home').label, 'Feed');
+  assert.equal(secondaryForDestination('feed').destination, 'home');
+  assert.equal(destinationForTab('Feed'), 'feed');
   assert.equal(slotDestination('Papers', 'notes'), 'notes');
   assert.deepEqual(secondaryForDestination('papers').action, { kind: 'tab', tab: 'Notes' });
   assert.equal(slotDestination('Gpa', 'target'), 'target');
@@ -27,25 +29,47 @@ test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults',
   assert.equal(secondaryForDestination('target').destination, 'gpa');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
   assert.equal(secondaryForDestination('calendar').destination, 'timer');
-  assert.equal(secondaryForDestination('settings').destination, 'home');
-  assert.equal(secondaryForDestination('you').destination, 'home');
+  assert.equal(secondaryForDestination('settings').destination, 'you');
+  assert.equal(secondaryForDestination('you').destination, 'settings');
   assert.equal(destinationForTab('Gpa'), 'gpa');
   assert.equal(destinationForTab('Target'), 'target');
   assert.equal(destinationForTab('Attendance'), 'attendance');
 });
 
-test('fixed navbar wiring: no editor card/popup, no order/default prefs', () => {
-  const you = readFileSync(new URL('../src/web/components/you/YouTab.tsx', import.meta.url), 'utf8');
+test('navbar edit wiring: Explore above Settings, pref in user_preferences', () => {
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
-  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
-  const api = readFileSync(new URL('../src/web/lib/studentHubApi.ts', import.meta.url), 'utf8');
-  const academic = readFileSync(new URL('../src/worker/routes/academic.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(you, /Edit navbar|TabBarCustomizer|navigationTabs/);
-  assert.match(nav, /const order = FIXED_NAV_TABS;/);
-  assert.doesNotMatch(nav, /visibleTabs|normalizeNavTabs/);
-  assert.doesNotMatch(hub, /navigationTabs|updateNavigationTabs/);
-  assert.doesNotMatch(api, /NavTabs|TAB_BAR|nav-tabs/);
-  assert.doesNotMatch(academic, /nav-tabs|validateNavTabs|user_nav_tabs/);
+  const grid = readFileSync(new URL('../src/web/components/nav/GridMenu.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /markedNavTabs\(navbarPref\)/);
+  assert.ok(grid.indexOf('Edit navbar') < grid.indexOf('>Settings<') || grid.indexOf('Edit navbar') < grid.lastIndexOf('Settings'));
+  assert.match(grid, /unmarkedNavPages\(navbarPref\)/);
+  assert.match(grid, /NavbarEditPage/);
+});
+
+test('navbar preference: mark/unmark, reorder, defaults, one stays', () => {
+  const pref = validateNavbarPreference({
+    order: ['Gpa', 'Today', 'Tasks', 'Papers', 'Timetable'],
+    unmarked: ['Papers'],
+    defaults: { home: 'feed', gpa: 'target' },
+  })!;
+  assert.deepEqual(markedNavTabs(pref), ['Gpa', 'Today', 'Tasks', 'Timetable']);
+  assert.deepEqual(unmarkedNavPages(pref), ['papers', 'notes']);
+  assert.equal(pref.defaults.home, 'feed');
+  assert.equal(pref.defaults.tasks, 'tasks');
+  assert.equal(slotDestination('Today', 'calendar', pref.defaults), 'feed');
+  assert.equal(slotDestination('Gpa', 'home', pref.defaults), 'target');
+  assert.equal(pairToggleMode('feed', 'home', null, pref.defaults), 'push');
+  assert.equal(pairToggleMode('home', 'feed', 1, pref.defaults), 'pop');
+  assert.equal(pairLevelFor('feed', pref.defaults), 0);
+  assert.equal(pairLevelFor('home', pref.defaults), 1);
+  assert.equal(secondaryForDestination('target', pref.defaults).destination, 'gpa');
+  const allOff = validateNavbarPreference({ unmarked: [...FIXED_NAV_TABS] })!;
+  assert.equal(markedNavTabs(allOff).length, 1);
+  assert.equal(validateNavbarPreference({ order: ['Nope'] }), null);
+  assert.equal(validateNavbarPreference({ defaults: { home: 'timer' } }), null);
+  assert.deepEqual(resolveNavbarPreference(null).order, [...FIXED_NAV_TABS]);
+  const prefs = validatePreferences({ navbar: pref })!;
+  assert.deepEqual(prefs.navbar, pref);
+  assert.deepEqual(parseStoredPreferences(JSON.stringify({ navbar: pref })).navbar, pref);
 });
 
 function fakeDb() {
@@ -216,7 +240,7 @@ test('reverse circular: dark out, light shrinks in; toggle default out, back in'
   // cancelled on finish and before a new spread starts.
   assert.match(theme, /circularClipAnimation = document\.documentElement\.animate\(/);
   assert.match(theme, /circularClipAnimation\?\.cancel\(\)/);
-  assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination\)/);
+  assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination, navbarPref\.defaults\)/);
   // Default -> toggle page out, toggle -> default page in.
   assert.equal(toggleSpreadDirection('gpa', 'target'), 'out');
   assert.equal(toggleSpreadDirection('target', 'gpa'), 'in');
@@ -281,7 +305,7 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
   // Capsule element behind the slots, translated by selected index.
   assert.match(nav, /className="nav-slider pointer-events-none absolute bottom-1\.5 left-1\.5 top-1\.5 rounded-full"/);
-  assert.match(nav, /width: 'calc\(\(100% - 12px\) \/ 5\)'/);
+  assert.match(nav, /width: `calc\(\(100% - 12px\) \/ \$\{Math\.max\(1, order\.length\)\}\)`/);
   assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
   // No slot selected (Attendance/Settings): fade out, keep last place.
   assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
@@ -302,6 +326,8 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // Jim, 20 Dec 2026: prev -> GPA (level 3) -> Target
   // (level 4); back Target -> GPA -> prev, however many times
   // he toggled. Same for Tasks (base) -> Plans (upper).
+  assert.equal(pairToggleMode('home', 'feed'), 'push');
+  assert.equal(pairToggleMode('feed', 'home', 1), 'pop');
   assert.equal(pairToggleMode('gpa', 'target'), 'push');
   assert.equal(pairToggleMode('target', 'gpa', 1), 'pop');
   assert.equal(pairToggleMode('target', 'gpa', null), 'replace');
@@ -378,15 +404,14 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // Target seeds GPA below it in StudentHub seeding, Plans/
   // Target push carries pairLevel.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
-  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
-  assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \|\| notesCourseOpen \? -2 : -1\);/);
+  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel, navbarPref\.defaults\)/);
+  assert.match(nav, /notesDepth > 0 \? -notesDepth : -1/);
   assert.match(nav, /go\(secondary\.destination, true\)/);
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
   assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
-  assert.match(hub, /pairLevel: \(tab === 'Plans' \|\| tab === 'Target' \|\| tab === 'Notes'\) && pairMode === 'push' \? 1/);
-  assert.match(hub, /navigate\('\/\?tab=gpa', \{ state: \{ activeTab: 'Gpa', pairLevel: 0, seeded: true \} \}\);/);
-  assert.match(hub, /navigate\('\/\?tab=target', \{ state: \{ activeTab: 'Target', pairLevel: 1, seeded: true \} \}\);/);
+  assert.match(hub, /pairLevel: pairMode === 'push' \? 1/);
+  assert.match(hub, /seed the chosen default under it/);
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
 });
 

@@ -193,7 +193,7 @@ export default function YouTab({
       || requestedSettingsPage === 'aiAccess'
       ? requestedSettingsPage
       : 'menu');
-  const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'))];
+  const teachers = [...new Set([...schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'), ...schedule.slots.map((slot) => slot.hybrid_teacher?.name).filter(Boolean)])];
   const courseCount = schedule.courses.length;
   const creditCount = schedule.courses.reduce((sum, course) => sum + (Number(course.credits) || 0), 0);
   // Form state can lag the saved profile; fall back to the user's
@@ -482,17 +482,6 @@ export default function YouTab({
           <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
             You
           </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openSubpage('settings')}
-            aria-label="Open settings"
-            title="Settings"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dce4f2]"
-          >
-            <Icon name="settings" className="h-[22px] w-[22px]" strokeWidth={1.85} />
-          </button>
         </div>
       </header>
 

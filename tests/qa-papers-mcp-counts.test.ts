@@ -33,7 +33,7 @@ test('papers upload uses a label + non-display-none input with feedback', () => 
 
 test('papers header counts your courses; other cards show count and name', () => {
   const src = read('src/web/components/papers/PapersPage.tsx');
-  assert.match(src, /\{papers\.length\}.*for your courses/);
+  assert.doesNotMatch(src, /for your courses/);
   assert.doesNotMatch(src, /allCourses\.reduce/);
   assert.match(src, /knownCount=\{knownCountFor\(code, mine\)\}/);
   assert.match(src, /allCourses\.find\(\(c\) => c\.courseCode === code\)\?\.count/);

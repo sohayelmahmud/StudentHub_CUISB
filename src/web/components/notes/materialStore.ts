@@ -1,6 +1,6 @@
 import {
   DEFAULT_MATERIAL_SORT, isMaterialSort,
-  type Material, type MaterialKind, type MaterialSort,
+  type Material, type MaterialKind, type MaterialPost, type MaterialSort,
 } from '@shared/materials';
 import type { PendingSaved } from '@shared/savedPapers';
 import { ownerScopedKey } from '@shared/accountScope';
@@ -14,6 +14,19 @@ import { isActiveAccountOwner } from '@/lib/activeAccount';
 const LIST_KEY = 'studenthub_materials_v1';
 const RECENT_KEY = 'studenthub_recent_materials_v1';
 const SORT_KEY = 'studenthub_material_sort_v1';
+const FEED_KEY = 'studenthub_feed_v1';
+const COUNTS_KEY = 'studenthub_material_counts_v1';
+const MAX_UPLOAD_KEY = 'studenthub_max_upload_mb_v1';
+
+/** Owner's B2 max-upload setting, cached from list/feed responses
+ *  so upload forms validate against the real cap, not 10 MB. */
+export function loadMaxUploadMb(): number {
+  const value = read<number>(MAX_UPLOAD_KEY, 50);
+  return Number.isFinite(value) && value >= 1 ? Math.min(100, value) : 50;
+}
+function saveMaxUploadMb(value: unknown) {
+  if (typeof value === 'number' && value >= 1) write(MAX_UPLOAD_KEY, Math.min(100, value));
+}
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -79,7 +92,8 @@ export async function fetchMaterials(ownerId: string | null): Promise<Material[]
   try {
     const response = await fetch('/api/materials', { credentials: 'include' });
     if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
-    const data = await response.json() as { materials?: Material[] };
+    const data = await response.json() as { materials?: Material[]; maxUploadMb?: number };
+    saveMaxUploadMb(data.maxUploadMb);
     const materials = Array.isArray(data.materials) ? data.materials : [];
     // Owner-bound: a fetch started for account A must not file its
     // result under account B after a shared-phone switch.
@@ -105,6 +119,7 @@ export async function fetchRecentMaterials(ownerId: string): Promise<Material[] 
 }
 
 export interface MaterialDraft {
+  postId?: number | null;
   courseId: string;
   kind: MaterialKind;
   title: string;
@@ -117,6 +132,7 @@ export interface MaterialDraft {
 export async function createMaterial(draft: MaterialDraft): Promise<Material> {
   const form = new FormData();
   form.append('courseId', draft.courseId);
+  if (draft.postId) form.append('postId', String(draft.postId));
   form.append('kind', draft.kind);
   form.append('title', draft.title.trim());
   if (draft.details.trim()) form.append('details', draft.details.trim());
@@ -132,7 +148,7 @@ export async function createMaterial(draft: MaterialDraft): Promise<Material> {
 
 export async function updateMaterial(
   id: number,
-  patch: { title: string; details: string; label: string; linkUrl: string },
+  patch: { title: string; details: string; label: string; linkUrl: string; courseId?: string; kind?: MaterialKind },
   file?: File | null,
 ): Promise<Material> {
   // A chosen PDF (resource link -> PDF switch) goes as multipart;
@@ -157,6 +173,7 @@ export async function updateMaterial(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: patch.title.trim(),
+        courseId: patch.courseId, kind: patch.kind,
         details: patch.details.trim() || null,
         label: patch.label.trim() || null,
         linkUrl: patch.linkUrl.trim() || null,
@@ -273,4 +290,97 @@ export function applyMaterialBookmarkToggle(id: number, scope: MaterialBookmarkS
     });
   }
   return on;
+}
+
+export interface TeacherChoice { id: number; name: string; designation: string | null; linked: boolean }
+
+/** Post-form teacher picker: course-linked teachers rank first. */
+export async function fetchTeachers(course: string, query: string): Promise<TeacherChoice[]> {
+  const params = new URLSearchParams({ course, q: query });
+  const response = await fetch(`/api/materials/teachers?${params}`, { credentials: 'include' });
+  if (!response.ok) return [];
+  const data = await response.json() as { teachers?: TeacherChoice[] };
+  return Array.isArray(data.teachers) ? data.teachers : [];
+}
+
+export async function createMaterialPost(draft: {
+  courseId: string; kind: MaterialKind; caption: string;
+  teacherId: number | null; teacherName: string;
+}): Promise<number> {
+  const response = await fetch('/api/material-posts', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not post. Try again.'));
+  const data = await response.json() as { post?: { id: number } };
+  if (!data.post?.id) throw new Error('Could not post. Try again.');
+  return data.post.id;
+}
+
+export async function updateMaterialPost(id: number, draft: {
+  caption: string; courseId?: string; kind?: MaterialKind;
+  teacherId?: number | null; teacherName?: string;
+}): Promise<void> {
+  const response = await fetch(`/api/material-posts/${id}`, {
+    method: 'PATCH', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not save post.'));
+}
+export async function deleteMaterialPost(id: number, documents: boolean): Promise<void> {
+  const response = await fetch(`/api/material-posts/${id}?documents=${documents ? 1 : 0}`,
+    { method: 'DELETE', credentials: 'include' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not delete post.'));
+}
+export interface MaterialCourseCounts {
+  code: string; name: string; total: number;
+  counts: Record<MaterialKind, number>;
+}
+
+/** One feed page: server filters to my courses and paginates,
+ *  so the phone never downloads every material (27 Dec 2026). */
+export function loadCachedFeed(ownerId: string | null): MaterialPost[] | null {
+  const value = read<MaterialPost[] | null>(ownerScopedKey(FEED_KEY, ownerId), null);
+  return Array.isArray(value) ? value : null;
+}
+export function saveCachedFeed(ownerId: string | null, posts: MaterialPost[]) {
+  write(ownerScopedKey(FEED_KEY, ownerId), posts.slice(0, 10));
+}
+export function loadCachedCounts(ownerId: string | null): MaterialCourseCounts[] {
+  const value = read<MaterialCourseCounts[]>(ownerScopedKey(COUNTS_KEY, ownerId), []);
+  return Array.isArray(value) ? value : [];
+}
+export function saveCachedCounts(ownerId: string | null, counts: MaterialCourseCounts[]) {
+  write(ownerScopedKey(COUNTS_KEY, ownerId), counts);
+}
+
+export async function fetchFeedPage(
+  courseCodes: string[], cursor: string | null,
+): Promise<{ posts: MaterialPost[]; nextCursor: string | null }> {
+  const params = new URLSearchParams({ courses: courseCodes.join(','), limit: '10' });
+  if (cursor) params.set('cursor', cursor);
+  const response = await fetch(`/api/materials/feed?${params}`, { credentials: 'include' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
+  const data = await response.json() as { posts?: MaterialPost[]; nextCursor?: string | null; maxUploadMb?: number };
+  saveMaxUploadMb(data.maxUploadMb);
+  return { posts: Array.isArray(data.posts) ? data.posts : [], nextCursor: data.nextCursor ?? null };
+}
+
+export async function fetchMaterialCounts(): Promise<MaterialCourseCounts[]> {
+  const response = await fetch('/api/materials/counts', { credentials: 'include' });
+  if (!response.ok) return [];
+  const data = await response.json() as { courses?: MaterialCourseCounts[] };
+  return Array.isArray(data.courses) ? data.courses : [];
+}
+
+/** Course page loads only that course's materials. */
+export async function fetchCourseMaterials(courseCode: string): Promise<Material[]> {
+  const response = await fetch(`/api/materials?course=${encodeURIComponent(courseCode)}`,
+    { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
+  const data = await response.json() as { materials?: Material[]; maxUploadMb?: number };
+  saveMaxUploadMb(data.maxUploadMb);
+  return Array.isArray(data.materials) ? data.materials : [];
 }
