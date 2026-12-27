@@ -11,6 +11,7 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
+import { resolveNavbarPreference, validateNavbarPreference, type NavbarPreference } from '@shared/navTabs';
 import { preferencePatchBody, validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
 import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
 export type { GridFeature } from '@shared/gridMenu';
@@ -183,7 +184,7 @@ export function saveActiveSemesterId(userId: string | null | undefined, id: stri
   } catch { /* storage unavailable */ }
 }
 
-export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa' | 'attendance' | 'gridFavourites';
+export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa' | 'attendance' | 'gridFavourites' | 'navbar';
 export function hasPendingPreferenceSync(userId: string, key: PreferenceSyncKey): boolean {
   try { return localStorage.getItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`) === 'true'; } catch { return false; }
 }
@@ -1398,3 +1399,17 @@ export const deleteCrBulkClassException = (groupId: string) =>
     { method: 'DELETE' },
     'Unable to delete class change',
   );
+
+const NAVBAR_KEY = 'studenthub_navbar_v1';
+export const NAVBAR_CHANGE_EVENT = 'studenthub-navbar-change';
+export function loadNavbarPreference(userId?: string | null): NavbarPreference {
+  try { const raw = localStorage.getItem(`${NAVBAR_KEY}_${userId ?? 'guest'}`); return resolveNavbarPreference(raw ? validateNavbarPreference(JSON.parse(raw)) : null); } catch { return resolveNavbarPreference(null); }
+}
+export function saveNavbarPreference(userId: string | null | undefined, value: NavbarPreference): void {
+  try { localStorage.setItem(`${NAVBAR_KEY}_${userId ?? 'guest'}`, JSON.stringify(value)); } catch { /* storage unavailable */ }
+  try { window.dispatchEvent(new CustomEvent(NAVBAR_CHANGE_EVENT)); } catch { /* no window */ }
+}
+export function syncNavbarPreference(ownerId: string, value: NavbarPreference): Promise<void> {
+  return syncPreferenceKey(ownerId, 'navbar', { navbar: value },
+    () => JSON.stringify(loadNavbarPreference(ownerId)) === JSON.stringify(value));
+}

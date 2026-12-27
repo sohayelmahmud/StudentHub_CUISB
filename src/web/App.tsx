@@ -312,7 +312,7 @@ export default function App() {
           Offline{lastUpdate ? ` · last update ${lastUpdate}` : ''}
         </p>
       )}
-      {showNav && <BottomNavBar activeTab={navActiveTab} onTabSelect={selectTab} />}
+      {showNav && <BottomNavBar activeTab={navActiveTab} onTabSelect={selectTab} userId={user?.id ?? null} />}
     </>
   );
 }

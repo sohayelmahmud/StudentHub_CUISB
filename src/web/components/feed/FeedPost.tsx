@@ -47,8 +47,8 @@ export function useMaterialPages(material: Material, mine = true): number | null
     material.hasFile ? materialFileUrl(material) : null, material.hasFile && mine);
   return thumb?.pages ?? material.pageCount ?? null;
 }
-function AttachmentFoot({ material, small, stacked }: {
-  material: Material; small?: boolean; stacked?: boolean;
+function AttachmentFoot({ material, small }: {
+  material: Material; small?: boolean;
 }) {
   const pages = useMaterialPages(material);
   const label = material.label?.trim() || null;
@@ -60,16 +60,11 @@ function AttachmentFoot({ material, small, stacked }: {
       <span className={`block font-bold leading-[1.3] text-[#172235] ${small ? 'min-h-[25px] text-[10.5px] leading-[1.2]' : 'text-sm'}`}>
         {material.title}
       </span>
-      {stacked ? (<>
-        <span className="mt-auto block pt-1">
-        {label && <span className="block text-[11px] text-[#98a2b3]">{label}</span>}
-        {tail && <span className="block text-[11px] text-[#98a2b3]">{tail}</span>}
-        </span>
-      </>) : (
-        <span className={`mt-auto block pt-1 text-[#98a2b3] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+      {/* Label sits on the page-count line in every layout,
+          single attachment included (Jim, 27 Dec 2026). */}
+      <span className={`mt-auto block pt-1 text-[#98a2b3] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
           {[label, tail].filter(Boolean).join(' · ')}
-        </span>
-      )}
+      </span>
     </span>
   );
 }
@@ -154,7 +149,7 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
           className={`${card} mt-2 flex w-full items-stretch`} style={{ minHeight: 0 }}>
           <AttachmentThumb material={post.attachments[0]} className="h-[104px] w-32 shrink-0" />
           <span className="flex min-w-0 flex-1 px-3.5 py-2.5">
-            <AttachmentFoot material={post.attachments[0]} stacked />
+            <AttachmentFoot material={post.attachments[0]} />
           </span>
         </button>
       ) : post.attachments.length === 2 ? (

@@ -9,7 +9,8 @@ import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
-import type { PairToggleMode } from '@shared/secondaryNav';
+import { destinationForTab, destinationMeta, pairLevelFor, pairOf, type PairToggleMode } from '@shared/secondaryNav';
+import { loadNavbarPreference } from '@/lib/studentHubApi';
 import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
 import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
@@ -219,31 +220,32 @@ export default function StudentHub({
     // popping back to it leaves the previous tab on screen.
     bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
-    if (initialTab === 'Target') {
-      // Target reached directly (deep link) has no GPA entry
-      // below it: seed the pair GPA (base) under Target (upper),
-      // so back from Target lands on GPA, then Home.
-      navigate('/?tab=gpa', { state: { activeTab: 'Gpa', pairLevel: 0, seeded: true } });
-      navigate('/?tab=target', { state: { activeTab: 'Target', pairLevel: 1, seeded: true } });
-    } else if (initialTab === 'Notes') {
-      // Notes reached directly has no Papers entry below it: seed
-      // the pair Papers (base) under Notes (upper), and the Notes
-      // list under a course page, so back walks course -> list ->
-      // Papers -> Home and never exits the app.
-      navigate('/?tab=papers', { state: { activeTab: 'Papers', pairLevel: 0, seeded: true } });
-      const course = new URLSearchParams(location.search).get('course');
+    // Pair upper page reached directly has no base below it:
+    // seed the chosen default under it (Jim, 27 Dec 2026), so
+    // back walks upper -> default -> Home. Notes course seeds
+    // the Notes list between base and course too.
+    const navDefaults = loadNavbarPreference(user?.id).defaults;
+    const initialDest = destinationForTab(initialTab);
+    const initialPair = pairOf(initialDest);
+    const initialLevel = pairLevelFor(initialDest, navDefaults);
+    if (initialTab !== 'Today' && initialPair && initialLevel === 1) {
+      const baseTab = destinationMeta(navDefaults[initialPair.key]).action;
+      if (baseTab.kind === 'tab' && baseTab.tab !== 'Today') {
+        navigate(`/${tabSearch(baseTab.tab as StudentHubTab)}`, {
+          state: { activeTab: baseTab.tab, pairLevel: 0, seeded: true },
+        });
+      }
+      const course = initialTab === 'Notes'
+        ? new URLSearchParams(location.search).get('course') : null;
       if (course) {
         navigate('/?tab=notes', { state: { activeTab: 'Notes', pairLevel: 1, seeded: true } });
       }
-      navigate(`/${location.search || '?tab=notes'}`, {
-        state: { activeTab: 'Notes', pairLevel: 1, seeded: true },
+      navigate(`/${location.search || tabSearch(initialTab)}`, {
+        state: { activeTab: initialTab, pairLevel: 1, seeded: true },
       });
     } else if (initialTab !== 'Today') {
       navigate(`/${tabSearch(initialTab)}`, {
-        state: {
-          activeTab: initialTab, seeded: true,
-          pairLevel: initialTab === 'Feed' ? 1 : initialTab === 'Gpa' || initialTab === 'Tasks' || initialTab === 'Papers' ? 0 : null,
-        },
+        state: { activeTab: initialTab, seeded: true, pairLevel: initialLevel },
       });
     }
     if (hasSubpage) {
@@ -259,7 +261,7 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Feed' ? 1 : pendingTab === 'Gpa' || pendingTab === 'Tasks' || pendingTab === 'Papers' ? 0 : null } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pairLevelFor(destinationForTab(pendingTab), loadNavbarPreference(user?.id).defaults) } });
       setActiveTab(pendingTab);
       return;
     }
@@ -324,8 +326,8 @@ export default function StudentHub({
         seeded: true,
         // Plans/Target pushed by the toggle are the pair upper
         // level; Tasks/GPA are the base. Other tabs: no level.
-        pairLevel: (tab === 'Feed' || tab === 'Plans' || tab === 'Target' || tab === 'Notes') && pairMode === 'push' ? 1
-          : tab === 'Tasks' || tab === 'Gpa' || tab === 'Papers' ? 0 : null,
+        pairLevel: pairMode === 'push' ? 1
+          : pairLevelFor(destinationForTab(tab), loadNavbarPreference(user?.id).defaults),
       },
     });
   };

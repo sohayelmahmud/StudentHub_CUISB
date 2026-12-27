@@ -4,7 +4,11 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../shared';
 import { circularSpread } from '@/lib/theme';
 import type { StudentHubTab } from '@/types/studentHub';
-import { FIXED_NAV_TABS } from '@shared/navTabs';
+import { markedNavTabs, type NavbarPreference } from '@shared/navTabs';
+import {
+  fetchPreferences, hasPendingPreferenceSync, loadNavbarPreference,
+  saveNavbarPreference, syncNavbarPreference, NAVBAR_CHANGE_EVENT,
+} from '@/lib/studentHubApi';
 import {
   destinationForTab,
   destinationMeta,
@@ -17,18 +21,36 @@ import {
 } from '@shared/secondaryNav';
 
 // Floating pill + separate round toggle button (Jim, 20 Dec 2026).
-// Fixed navbar Home / Calendar / Tasks / Papers / GPA (Jim,
-// 22 Dec 2026: no edit, no rearrange, no chosen defaults); a pair
-// slot shows the current page of its pair (its fixed default when
-// away from the pair) and the circle shows the opposite
-// destination — tapping it swaps both.
+// Navbar edit is back (Jim, 27 Dec 2026): marked slots in the
+// chosen order, pair slot shows the current page of its pair
+// (its chosen default when away) and the circle shows the
+// opposite destination — tapping it swaps both.
 export default function BottomNavBar({
   activeTab,
   onTabSelect,
+  userId,
 }: {
   activeTab: StudentHubTab | null;
   onTabSelect: (tab: StudentHubTab, pairMode?: PairToggleMode) => void;
+  userId?: string | null;
 }) {
+  const [navbarPref, setNavbarPref] = useState<NavbarPreference>(() => loadNavbarPreference(userId));
+  useEffect(() => {
+    setNavbarPref(loadNavbarPreference(userId));
+    const refresh = () => setNavbarPref(loadNavbarPreference(userId));
+    window.addEventListener(NAVBAR_CHANGE_EVENT, refresh);
+    if (userId) {
+      if (hasPendingPreferenceSync(userId, 'navbar')) {
+        void syncNavbarPreference(userId, loadNavbarPreference(userId)).catch(() => {});
+      } else {
+        void fetchPreferences(userId).then((prefs) => {
+          if (!prefs?.navbar) return;
+          saveNavbarPreference(userId, prefs.navbar);
+        }).catch(() => {});
+      }
+    }
+    return () => window.removeEventListener(NAVBAR_CHANGE_EVENT, refresh);
+  }, [userId]);
   const location = useLocation();
   const navigate = useNavigate();
   // Feed: scroll down hides the navbar, scroll up brings
@@ -63,15 +85,15 @@ export default function BottomNavBar({
   // Every page is a tab now (GPA/Target/Attendance included,
   // Jim 22 Dec 2026), so the active tab alone names the page.
   const current: NavDestination = destinationForTab(activeTab);
-  const secondary = secondaryForDestination(current);
-  const order = FIXED_NAV_TABS;
+  const secondary = secondaryForDestination(current, navbarPref.defaults);
+  const order = markedNavTabs(navbarPref);
 
   // Selected-tab slider (Jim, 20 Dec 2026): the capsule from the
   // first floating-pill commit, re-added on its own — it slides
   // between slots instead of jumping. Pages with no slot (GPA,
   // Target, Settings…) fade it out in place.
   const selectedIndex = order.findIndex(
-    (tab) => slotDestination(tab, current) === current,
+    (tab) => slotDestination(tab, current, navbarPref.defaults) === current,
   );
   const [sliderIndex, setSliderIndex] = useState(selectedIndex < 0 ? 0 : selectedIndex);
   useEffect(() => {
@@ -91,7 +113,7 @@ export default function BottomNavBar({
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
     const pairMode = viaToggle
-      ? pairToggleMode(current, destination, routeState.pairLevel)
+      ? pairToggleMode(current, destination, routeState.pairLevel, navbarPref.defaults)
       : 'normal';
     if (pairMode === 'pop') {
       // From inside a plan, Tasks is two entries down
@@ -125,7 +147,7 @@ export default function BottomNavBar({
     circularSpread(
       () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
-      toggleSpreadDirection(current, secondary.destination),
+      toggleSpreadDirection(current, secondary.destination, navbarPref.defaults),
     );
   };
 
@@ -145,13 +167,13 @@ export default function BottomNavBar({
             aria-hidden
             className="nav-slider pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 rounded-full"
             style={{
-              width: 'calc((100% - 12px) / 5)',
+              width: `calc((100% - 12px) / ${Math.max(1, order.length)})`,
               transform: `translateX(${sliderIndex * 100}%)`,
               opacity: selectedIndex >= 0 ? 1 : 0,
             }}
           />
           {order.map((tab) => {
-            const destination = slotDestination(tab, current);
+            const destination = slotDestination(tab, current, navbarPref.defaults);
             const meta = destinationMeta(destination);
             const selected = current === destination;
             return (
