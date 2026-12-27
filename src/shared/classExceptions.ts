@@ -44,6 +44,7 @@ export interface ExceptionSlotLike {
     start_time: string;
     end_time: string;
     room: string;
+    slot_type?: string;
 }
 
 export type ClassStatus = 'cancelled' | 'online';
@@ -64,16 +65,24 @@ export function exceptionCoversDate(
     return !exception.endDate || date <= exception.endDate;
 }
 
-// Every slot permanently off, and the off date has fully passed:
-// off from 27 Dec takes effect 28 Dec, not on the 27th itself
-// (Jim, 27 Dec 2026). Hero exam switch and Calendar's empty
-// classes card both use this.
+// Every dated slot permanently off, and the off date has fully
+// passed: off from 27 Dec takes effect 28 Dec, not on the 27th
+// itself (Jim, 27 Dec 2026). Hero exam switch and Calendar's
+// empty classes card both use this. Hybrid/undated slots are
+// left out, matching selectBulkSlots: a classes-off bulk mark
+// never creates rows for them, so counting them here kept the
+// hero on "NO CLASSES" forever (Jim, 28 Dec 2026 — HUM120
+// online and HUM162 hybrid have no day/time).
 export function allClassesPermanentlyOffBefore(
     slots: ExceptionSlotLike[],
     exceptions: ClassException[],
     date: string,
 ): boolean {
-    return slots.length > 0 && slots.every((slot) =>
+    const dated = slots.filter((slot) =>
+        String(slot.slot_type ?? '').toLowerCase() !== 'hybrid'
+        && slot.day_of_week && slot.start_time && slot.end_time
+        && slot.end_time > slot.start_time);
+    return dated.length > 0 && dated.every((slot) =>
         exceptions.some((e) => e.type === 'off' && e.permanent && e.startDate < date
             && exceptionMatchesSlot(e, slot)));
 }

@@ -28,4 +28,13 @@ test('permanent off takes effect next day, not on the off date', () => {
   assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-27'), false);
   assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-28'), true);
   assert.equal(allClassesPermanentlyOffBefore([], ex, '2026-12-28'), false);
+  // Hybrid/undated slots get no bulk classes-off row, so they must
+  // not block the hero exam switch (Jim, 28 Dec 2026).
+  const hybrid = { id: 'h1', course_code: 'HUM162', day_of_week: '', start_time: '', end_time: '', room: 'Hybrid', slot_type: 'Hybrid' };
+  const online = { id: 'o1', course_code: 'HUM120', day_of_week: '', start_time: '', end_time: '', room: '', slot_type: 'online' };
+  assert.equal(allClassesPermanentlyOffBefore([slot, hybrid, online], ex, '2026-12-27'), false);
+  assert.equal(allClassesPermanentlyOffBefore([slot, hybrid, online], ex, '2026-12-28'), true);
+  assert.equal(allClassesPermanentlyOffBefore([hybrid, online], ex, '2026-12-28'), false);
+  const uncovered = { ...slot, id: 's2', course_code: 'CSC102' };
+  assert.equal(allClassesPermanentlyOffBefore([slot, uncovered, hybrid], ex, '2026-12-28'), false);
 });
