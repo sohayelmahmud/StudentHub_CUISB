@@ -470,7 +470,40 @@ materialRoutes.patch('/api/material-posts/:id', async (c) => {
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
     const caption = typeof body?.caption === 'string' ? body.caption.trim().slice(0, 1000) || null : null;
-    const res = await c.env.gpa_db.prepare('UPDATE material_posts SET caption = ? WHERE id = ?').bind(caption, id).run();
+    const courseId = cleanCourseId(body?.courseId ?? body?.courseCode);
+    const kind = cleanKind(body?.kind);
+    let teacherId = Number(body?.teacherId);
+    if (!Number.isInteger(teacherId) || teacherId <= 0) teacherId = 0;
+    let teacherName = typeof body?.teacherName === 'string'
+        ? body.teacherName.trim().slice(0, 120) || null : null;
+    try {
+        if (teacherId) {
+            const row = await c.env.gpa_db.prepare('SELECT name FROM teachers WHERE id = ?')
+                .bind(teacherId).first<{ name: string }>();
+            if (row) teacherName = row.name; else teacherId = 0;
+        }
+        if (!teacherId && teacherName) {
+            const row = await c.env.gpa_db.prepare(
+                'SELECT id, name FROM teachers WHERE LOWER(name) = LOWER(?) LIMIT 1',
+            ).bind(teacherName).first<{ id: number; name: string }>();
+            if (row) { teacherId = row.id; teacherName = row.name; }
+            else {
+                const ins = await c.env.gpa_db.prepare('INSERT INTO teachers (name) VALUES (?)')
+                    .bind(teacherName).run();
+                teacherId = Number(ins.meta.last_row_id);
+            }
+        }
+        if (teacherId && courseId) {
+            await c.env.gpa_db.prepare(
+                'INSERT OR IGNORE INTO teacher_courses (teacher_id, course_code) VALUES (?, ?)',
+            ).bind(teacherId, courseId).run();
+        }
+    } catch (e) { console.error('teacher link failed', e); }
+    const res = courseId && kind
+        ? await c.env.gpa_db.prepare(
+            'UPDATE material_posts SET caption = ?, course_id = ?, kind = ?, teacher_id = ?, teacher_name = ? WHERE id = ?',
+        ).bind(caption, courseId, kind, teacherId || null, teacherName, id).run()
+        : await c.env.gpa_db.prepare('UPDATE material_posts SET caption = ? WHERE id = ?').bind(caption, id).run();
     if (!res.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true, caption });
 });
@@ -682,9 +715,7 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     const details = body.details === undefined ? existing.details : cleanDetails(body.details);
     let linkUrl = body.linkUrl === undefined ? existing.link_url : cleanLinkUrl(body.linkUrl);
     if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
-    if (linkUrl && kind !== 'resources') {
-        return c.json({ error: 'Only Resources can have a link.' }, 400);
-    }
+    // Post attachments may be links under any type (27 Dec 2026).
     if (file && kind !== 'resources') {
         return c.json({ error: 'Only Resources can switch to a PDF here. Delete and re-add to replace this file.' }, 400);
     }

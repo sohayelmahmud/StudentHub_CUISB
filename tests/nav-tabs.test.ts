@@ -379,7 +379,7 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // Target push carries pairLevel.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
   assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
-  assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \|\| notesCourseOpen \? -2 : -1\);/);
+  assert.match(nav, /notesDepth > 0 \? -notesDepth : -1/);
   assert.match(nav, /go\(secondary\.destination, true\)/);
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');

@@ -346,14 +346,14 @@ test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () =>
     assert.equal(material.linkUrl, 'https://example.com/rosen');
     assert.equal((await req(env, null, `/api/materials/${material.id}/file`)).status, 404);
 
-    // PATCH cannot strip the only link from a link-only resource,
-    // nor move a link onto slides.
+    // PATCH cannot strip the only link from a link-only resource.
+    // Post links may sit under any type (27 Dec 2026).
     const patch = (body: any) => req(env, owner, `/api/materials/${material.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     assert.equal((await patch({ linkUrl: null })).status, 400);
-    assert.equal((await patch({ kind: 'slides' })).status, 400);
+    assert.equal((await patch({ kind: 'slides' })).status, 200);
     assert.equal((await patch({ kind: 'notes', linkUrl: null })).status, 400);
   } finally { b2.restore(); }
 });

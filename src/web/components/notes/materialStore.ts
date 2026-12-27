@@ -134,7 +134,7 @@ export async function createMaterial(draft: MaterialDraft): Promise<Material> {
 
 export async function updateMaterial(
   id: number,
-  patch: { title: string; details: string; label: string; linkUrl: string },
+  patch: { title: string; details: string; label: string; linkUrl: string; courseId?: string; kind?: MaterialKind },
   file?: File | null,
 ): Promise<Material> {
   // A chosen PDF (resource link -> PDF switch) goes as multipart;
@@ -159,6 +159,7 @@ export async function updateMaterial(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: patch.title.trim(),
+        courseId: patch.courseId, kind: patch.kind,
         details: patch.details.trim() || null,
         label: patch.label.trim() || null,
         linkUrl: patch.linkUrl.trim() || null,
@@ -303,11 +304,14 @@ export async function createMaterialPost(draft: {
   return data.post.id;
 }
 
-export async function updateMaterialPost(id: number, caption: string): Promise<void> {
+export async function updateMaterialPost(id: number, draft: {
+  caption: string; courseId?: string; kind?: MaterialKind;
+  teacherId?: number | null; teacherName?: string;
+}): Promise<void> {
   const response = await fetch(`/api/material-posts/${id}`, {
     method: 'PATCH', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ caption }),
+    body: JSON.stringify(draft),
   });
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not save post.'));
 }

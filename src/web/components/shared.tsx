@@ -171,7 +171,7 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
     case 'trash':
       return <svg {...common}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
     case 'more':
-      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>;
     case 'check':
       return <svg {...common} strokeWidth={strokeWidth ?? 3}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':

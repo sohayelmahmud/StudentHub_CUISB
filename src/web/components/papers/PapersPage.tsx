@@ -236,7 +236,6 @@ function CourseCard({
   isAdmin,
   onUploadClick,
   knownCount,
-  mine,
 }: {
   code: string;
   name?: string;
@@ -268,7 +267,7 @@ function CourseCard({
             {name ? <span> · {name}</span> : null}
           </span>
           <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
-            {mine ? 'Your course · ' : ''}{count === undefined ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
+            {typeCounts.length ? typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ') : count === undefined ? 'Tap to view papers' : 'No papers yet'}
           </span>
         </span>
         <Icon name="chevron" className={`h-4 w-4 shrink-0 transition ${expanded ? 'rotate-90 text-white' : 'text-[#98a2b3]'}`} />
@@ -510,17 +509,12 @@ export default function PapersPage({
           )}
         </div>
         </div>
-        <p className="mt-0.5 text-sm text-[#667085]">
-          <span className="block whitespace-nowrap">Previous quizzes, mids and finals</span>
-          <span className="block whitespace-nowrap">{papers.length} {papers.length === 1 ? 'paper' : 'papers'} for your courses</span>
-        </p>
       </header>
       {toast && <p className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
 
       {view !== 'courses' && (
         <section className="mb-4">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${savedPapers.length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
           {(view === 'saved' ? savedPapers : recent).length ? (
             <PaperRow grid papers={view === 'saved' ? savedPapers : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
           ) : (
@@ -532,10 +526,7 @@ export default function PapersPage({
 
       {view === 'courses' && (
         <section className="mb-4">
-          <div className="relative mb-1.5 flex items-center justify-between gap-3">
-            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
-              YOUR COURSES · {myWithPapers.length}
-            </h2>
+          <div className="relative mb-1.5 flex items-center justify-end gap-3">
             <span className="flex items-center gap-2">
               {showAll && (
                 <ExpandableSearch open={courseSearchOpen} value={courseQuery}

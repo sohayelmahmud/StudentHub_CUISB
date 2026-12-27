@@ -5,15 +5,22 @@ import {
 } from '@shared/materials';
 import { Icon } from '../shared';
 import {
-  createMaterial, createMaterialPost, fetchTeachers, type TeacherChoice,
+  createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, updateMaterial, updateMaterialPost, type TeacherChoice,
 } from './materialStore';
 import type { NotesCourse } from './NotesPage';
 
 interface Attachment {
   key: number;
+  id?: number;
   title: string;
+  label: string;
+  details: string;
   file: File | null;
   linkUrl: string;
+}
+export interface EditPost {
+  id: number; caption: string | null; course: string; kind: MaterialKind;
+  teacherName: string | null; attachments: Material[];
 }
 
 let nextKey = 1;
@@ -24,7 +31,7 @@ const titleFromFile = (name: string) => name.replace(/\.[^.]+$/, '').replace(/[_
 // Add teacher button, full-width caption, many documents/links
 // each with its own title, fit-content bottom bar.
 export default function PostForm({
-  courses, initialCourse, initialKind, uploaderName, onClose, onPosted,
+  courses, initialCourse, initialKind, uploaderName, onClose, onPosted, editPost,
 }: {
   courses: NotesCourse[];
   initialCourse: string | null;
@@ -32,19 +39,26 @@ export default function PostForm({
   uploaderName: string | null;
   onClose: () => void;
   onPosted: (materials: Material[]) => void;
+  editPost?: EditPost;
 }) {
-  const [course, setCourse] = useState(initialCourse ?? courses[0]?.code ?? '');
-  const [kind, setKind] = useState<MaterialKind>(initialKind);
-  const [caption, setCaption] = useState('');
+  const [course, setCourse] = useState(editPost?.course ?? initialCourse ?? courses[0]?.code ?? '');
+  const [kind, setKind] = useState<MaterialKind>(editPost?.kind ?? initialKind);
+  const [caption, setCaption] = useState(editPost?.caption ?? '');
   const [teacher, setTeacher] = useState<TeacherChoice | null>(null);
-  const [newTeacher, setNewTeacher] = useState('');
+  const [newTeacher, setNewTeacher] = useState(editPost?.teacherName ?? '');
   const [teacherOpen, setTeacherOpen] = useState(false);
   const [teacherQuery, setTeacherQuery] = useState('');
   const [teachers, setTeachers] = useState<TeacherChoice[]>([]);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>(
+    () => (editPost?.attachments ?? []).map((m) => ({
+      key: nextKey++, id: m.id, title: m.title, label: m.label ?? '',
+      details: m.details ?? '', file: null, linkUrl: m.linkUrl ?? '',
+    })));
   const [error, setError] = useState('');
   const [posting, setPosting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const replaceRef = useRef<HTMLInputElement>(null);
+  const replaceKey = useRef<number | null>(null);
 
   // Phone back closes the form, like a page.
   useEffect(() => {
@@ -52,7 +66,6 @@ export default function PostForm({
     const onPop = () => onClose();
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -71,12 +84,12 @@ export default function PostForm({
     setAttachments((prev) => [
       ...prev,
       ...[...files].map((file) => ({
-        key: nextKey++, title: titleFromFile(file.name), file, linkUrl: '',
+        key: nextKey++, title: titleFromFile(file.name), label: '', details: '', file, linkUrl: '',
       })),
     ]);
   };
   const addLink = () => setAttachments((prev) => [
-    ...prev, { key: nextKey++, title: '', file: null, linkUrl: '' },
+    ...prev, { key: nextKey++, title: '', label: '', details: '', file: null, linkUrl: '' },
   ]);
 
   const post = async () => {
@@ -85,7 +98,7 @@ export default function PostForm({
     for (const attachment of attachments) {
       const errors = validateMaterialInput({
         kind, title: attachment.title,
-        linkUrl: attachment.linkUrl, file: attachment.file,
+        linkUrl: attachment.linkUrl, file: attachment.file ?? (attachment.id ? new File(['x'], 'x.pdf') : null),
       });
       const first = errors.title ?? errors.file ?? errors.linkUrl;
       if (first) { setError(first); return; }
@@ -97,6 +110,42 @@ export default function PostForm({
     setPosting(true); setError('');
     const posted: Material[] = [];
     try {
+      if (editPost) {
+        await updateMaterialPost(editPost.id, {
+          caption, courseId: course, kind,
+          teacherId: teacher?.id ?? null,
+          teacherName: teacher ? '' : newTeacher.trim(),
+        });
+        const kept = new Set(attachments.map((a) => a.id).filter(Boolean));
+        for (const old of editPost.attachments) {
+          if (!kept.has(old.id)) await deleteMaterial(old.id);
+        }
+        for (const attachment of attachments) {
+          if (attachment.id && attachment.file) {
+            // Replace: old file deleted server/B2/KV, new uploaded.
+            await deleteMaterial(attachment.id);
+            posted.push(await createMaterial({
+              postId: editPost.id, courseId: course, kind, title: attachment.title,
+              details: attachment.details, label: attachment.label,
+              linkUrl: '', file: attachment.file,
+            }));
+          } else if (attachment.id) {
+            posted.push(await updateMaterial(attachment.id, {
+              title: attachment.title, label: attachment.label,
+              details: attachment.details, linkUrl: attachment.linkUrl,
+              courseId: course, kind,
+            }));
+          } else {
+            posted.push(await createMaterial({
+              postId: editPost.id, courseId: course, kind, title: attachment.title,
+              details: attachment.details, label: attachment.label,
+              linkUrl: attachment.file ? '' : attachment.linkUrl, file: attachment.file,
+            }));
+          }
+        }
+        onPosted(posted);
+        return;
+      }
       const postId = await createMaterialPost({
         courseId: course, kind, caption,
         teacherId: teacher?.id ?? null,
@@ -105,7 +154,7 @@ export default function PostForm({
       for (const attachment of attachments) {
         posted.push(await createMaterial({
           postId, courseId: course, kind, title: attachment.title,
-          details: '', label: '',
+          details: attachment.details, label: attachment.label,
           linkUrl: attachment.file ? '' : attachment.linkUrl, file: attachment.file,
         }));
       }
@@ -126,10 +175,10 @@ export default function PostForm({
             className="flex h-9 w-9 items-center justify-center text-[#172235]" style={{ minHeight: 36, minWidth: 36 }}>
             <Icon name="x" className="h-5 w-5" />
           </button>
-          <h1 className="flex-1 text-center text-[17px] font-bold text-[#172235]">New post</h1>
+          <h1 className="flex-1 text-center text-[17px] font-bold text-[#172235]">{editPost ? 'Edit post' : 'New post'}</h1>
           <button type="button" disabled={posting} onClick={() => void post()}
             className="rounded-full bg-[#16336d] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" style={{ minHeight: 0 }}>
-            {posting ? 'Posting…' : 'Post'}
+            {posting ? 'Saving…' : editPost ? 'Save' : 'Post'}
           </button>
         </div>
 
@@ -197,9 +246,17 @@ export default function PostForm({
                     a.key === attachment.key ? { ...a, title: e.target.value } : a))}
                   placeholder="Title"
                   className="w-full bg-transparent text-sm font-semibold text-[#172235] outline-none" />
+                <span className="flex gap-2">
+                  <input value={attachment.label} aria-label="Attachment label" placeholder="Label"
+                    onChange={(e) => setAttachments((prev) => prev.map((a) => a.key === attachment.key ? { ...a, label: e.target.value } : a))}
+                    className="w-1/2 bg-transparent text-xs text-[#667085] outline-none" />
+                  <input value={attachment.details} aria-label="Attachment details" placeholder="Details"
+                    onChange={(e) => setAttachments((prev) => prev.map((a) => a.key === attachment.key ? { ...a, details: e.target.value } : a))}
+                    className="w-1/2 bg-transparent text-xs text-[#667085] outline-none" />
+                </span>
                 {attachment.file
                   ? <span className="block text-xs text-[#667085]">{attachment.file.name} · {formatMaterialSize(attachment.file.size)}</span>
-                  : (
+                   : attachment.id && !attachment.linkUrl ? null : (
                     <input value={attachment.linkUrl} aria-label="Link"
                       onChange={(e) => setAttachments((prev) => prev.map((a) =>
                         a.key === attachment.key ? { ...a, linkUrl: e.target.value } : a))}
@@ -207,6 +264,11 @@ export default function PostForm({
                       className="w-full bg-transparent text-xs text-[#667085] outline-none" />
                   )}
               </span>
+              {attachment.id && (
+                <button type="button" aria-label="Replace file"
+                  onClick={() => { replaceKey.current = attachment.key; replaceRef.current?.click(); }}
+                  className="shrink-0 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Replace</button>
+              )}
               <button type="button" aria-label="Remove attachment"
                 onClick={() => setAttachments((prev) => prev.filter((a) => a.key !== attachment.key))}
                 className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
@@ -217,6 +279,10 @@ export default function PostForm({
         </div>
       </div>
 
+      <input ref={replaceRef} type="file" className="sr-only" aria-label="Replace file"
+        accept={kind === 'slides' ? 'application/pdf,.pdf,.ppt,.pptx' : 'application/pdf,.pdf'}
+        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = '';
+          if (file) setAttachments((prev) => prev.map((a) => a.key === replaceKey.current ? { ...a, file, linkUrl: '' } : a)); }} />
       <input ref={fileRef} type="file" multiple className="sr-only" aria-label="Choose documents"
         accept={kind === 'slides'
           ? 'application/pdf,.pdf,.ppt,.pptx'

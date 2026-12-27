@@ -32,9 +32,10 @@ export default function BottomSheet({ label, onClose, children }: {
   useEffect(() => {
     let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setShown(true)); });
     const settle = window.setTimeout(() => setSettled(true), 400);
+    window.dispatchEvent(new CustomEvent('studenthub-sheet-open', { detail: true }));
     const prev = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); document.documentElement.style.overflow = prev; };
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); document.documentElement.style.overflow = prev; window.dispatchEvent(new CustomEvent('studenthub-sheet-open', { detail: false })); };
   }, []);
 
   // Autofocus the title field right away (still inside the tap's

@@ -98,7 +98,16 @@ export default function BottomNavBar({
       // (plan -> All plans -> Tasks).
       const notesCourseOpen = current === 'notes'
         && new URLSearchParams(location.search).has('course');
-      navigate(typeof routeState.planDetail === 'string' || notesCourseOpen ? -2 : -1);
+      // Notes depth is capped feed -> courses -> course (Jim,
+      // 27 Dec 2026): toggle to Papers pops straight there,
+      // never reversing through feed/courses entries.
+      const notesDepth = current === 'notes'
+        ? (typeof routeState.notesDepth === 'number' ? routeState.notesDepth
+          : notesCourseOpen ? 2
+          : new URLSearchParams(location.search).get('view') === 'courses' ? 2 : 1)
+        : 0;
+      navigate(typeof routeState.planDetail === 'string' ? -2
+        : notesDepth > 0 ? -notesDepth : -1);
       return;
     }
     onTabSelect(action.tab as StudentHubTab, pairMode === 'normal' ? undefined : pairMode);
