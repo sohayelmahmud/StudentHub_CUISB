@@ -221,7 +221,11 @@ materialRoutes.get('/api/materials', async (c) => {
             : await c.env.gpa_db.prepare(
                 `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
             ).all<MaterialRow>();
-        c.header('Cache-Control', 'public, max-age=60, s-maxage=60');
+        // No shared/browser cache on the list: a direct upload must
+        // show inside the course at once, not 60s later while the
+        // (uncached) counts already include it (Jim, 27 Dec 2026:
+        // HUM120 said Slides 1 outside, Slides 0 inside).
+        c.header('Cache-Control', 'no-store');
         return c.json({ materials: (rows.results ?? []).map(summary) });
     } catch {
         // Table missing on a fresh database: empty catalogue,
@@ -310,7 +314,7 @@ materialRoutes.get('/api/materials/counts', async (c) => {
             code, name: row.course_name ?? catalogueNames.get(code) ?? code,
             total: 0, counts: { slides: 0, notes: 0, resources: 0 },
         };
-        entry.counts[row.kind] = row.c;
+        entry.counts[row.kind] += row.c;
         entry.total += row.c;
         byCode.set(code, entry);
     }

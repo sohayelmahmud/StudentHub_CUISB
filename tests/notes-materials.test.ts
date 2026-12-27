@@ -86,7 +86,7 @@ test('row meta: label, PDF and size, or Link', () => {
 test('owner-only add/edit UI logic', () => {
   assert.equal(canManageMaterials(true), true);
   assert.equal(canManageMaterials(false), false);
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /canManageMaterials\(isOwner\)/);
   assert.match(page, /canAdd=\{canManage && !isAll\}/);
 });
@@ -129,7 +129,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v122/);
+  assert.match(sw, /studenthub-shell-v123/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -168,7 +168,7 @@ test('all-courses search includes my own courses, deduped and marked', () => {
   // No duplicates anywhere in a broad search.
   const broad = searchNotesCourses(mine, catalogue, materialCourses, 'c');
   assert.equal(new Set(broad.map((c) => c.code)).size, broad.length);
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /searchNotesCourses\(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery\)/);
   assert.match(page, /Your course/);
 });
@@ -182,7 +182,7 @@ test('material row icon: PDF for files, link only for link resources', () => {
     'link',
   );
   // One MaterialRow renders course, saved and recent rows.
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /materialIconName\(material\)/);
   assert.doesNotMatch(page, /KIND_ICON/);
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
@@ -217,7 +217,7 @@ test('material sort: recent first default, oldest, title both ways', () => {
     [1, 2],
   );
   // Slider sort button + menu + remembered choice are wired.
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   assert.match(page, /aria-label="Sort materials"/);
   assert.match(page, /sortMaterials\(/);
   assert.match(page, /loadMaterialSort\(userId\)/);
@@ -226,7 +226,7 @@ test('material sort: recent first default, oldest, title both ways', () => {
 });
 
 test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   const papers = readFileSync(new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
   const store = readFileSync(new URL('../src/web/components/notes/materialStore.ts', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
@@ -280,7 +280,7 @@ test('material edit sheet Save keeps focus so the tap cannot miss', () => {
   // onMouseDown preventDefault; the material sheet must too,
   // and a failed save's error must sit at the top, visible
   // above the keyboard, not below the last field.
-  const page = ['NotesPage','FeedPost','CourseMaterials','PostForm'].map((n) => readFileSync(new URL(`../src/web/components/notes/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
+  const page = ['notes/NotesPage','feed/FeedPost','feed/FeedPage','notes/CourseMaterials','feed/PostForm'].map((n) => readFileSync(new URL(`../src/web/components/${n}.tsx`, import.meta.url), 'utf8')).join('\n');
   const sheet = page.slice(page.indexOf('function MaterialSheet'));
   assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{onClose\}/);
   assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{\(\) => void save\(\)\}/);

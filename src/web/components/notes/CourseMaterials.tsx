@@ -13,7 +13,7 @@ import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
   createMaterial, deleteMaterial, loadMaterialSort, saveMaterialSort, updateMaterial } from './materialStore';
-import { useMaterialPages } from './FeedPost';
+import { useMaterialPages } from '../feed/FeedPost';
 import type { NotesCourse } from './NotesPage';
 
 export function MaterialRow({

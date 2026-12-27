@@ -348,7 +348,7 @@ export async function fetchMaterialCounts(): Promise<MaterialCourseCounts[]> {
 /** Course page loads only that course's materials. */
 export async function fetchCourseMaterials(courseCode: string): Promise<Material[]> {
   const response = await fetch(`/api/materials?course=${encodeURIComponent(courseCode)}`,
-    { credentials: 'include' });
+    { credentials: 'include', cache: 'no-store' });
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not load notes.'));
   const data = await response.json() as { materials?: Material[] };
   return Array.isArray(data.materials) ? data.materials : [];

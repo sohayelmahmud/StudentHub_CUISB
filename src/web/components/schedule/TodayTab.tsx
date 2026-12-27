@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
 import TasksCard from '../tasks/TasksCard';
@@ -110,6 +110,10 @@ export default function TodayTab({
   onSetSection,
   onOpenProfile,
   upcomingMakeup = [],
+  feedMode = false,
+  feedContent,
+  canPost = false,
+  onPost,
 }: {
   greeting: string;
   name?: string | null;
@@ -140,6 +144,13 @@ export default function TodayTab({
   onSetSection?: () => void;
   onOpenProfile?: () => void;
   upcomingMakeup?: MakeupClass[];
+  // Feed under the hero (Jim, 27 Dec 2026): header, greeting,
+  // Explore and hero stay; only below the hero changes, and
+  // the profile slot becomes the post button.
+  feedMode?: boolean;
+  feedContent?: ReactNode;
+  canPost?: boolean;
+  onPost?: () => void;
 }) {
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
@@ -244,12 +255,21 @@ export default function TodayTab({
             {today}
           </h1>
         </div>
-        <button
-          type="button" aria-label="Profile" title="Profile" onClick={() => onOpenProfile?.()}
-          className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-[13px] font-extrabold text-white transition-transform duration-300 active:scale-90"
-        >
-          {name?.trim() ? name.trim().slice(0, 1).toUpperCase() : <Icon name="user" className="h-[20px] w-[20px]" />}
-        </button>
+        {feedMode && canPost ? (
+          <button
+            type="button" aria-label="New post" title="New post" onClick={() => onPost?.()}
+            className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-white transition-transform duration-300 active:scale-90"
+          >
+            <Icon name="plus" className="h-[20px] w-[20px]" strokeWidth={2.6} />
+          </button>
+        ) : (
+          <button
+            type="button" aria-label="Profile" title="Profile" onClick={() => onOpenProfile?.()}
+            className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-[13px] font-extrabold text-white transition-transform duration-300 active:scale-90"
+          >
+            {name?.trim() ? name.trim().slice(0, 1).toUpperCase() : <Icon name="user" className="h-[20px] w-[20px]" />}
+          </button>
+        )}
       </header>
 
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
@@ -343,7 +363,7 @@ export default function TodayTab({
         </div>
       </section>
 
-
+      {feedMode ? feedContent : (<>
       {loadError && (
         <Card compact dense className="mt-2" >
           <p role="alert" className="text-sm font-semibold text-[#172235]">Something failed to load</p>
@@ -459,8 +479,7 @@ export default function TodayTab({
         </>
       )}
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
-
-
+      </>)}
     </>
   );
 }

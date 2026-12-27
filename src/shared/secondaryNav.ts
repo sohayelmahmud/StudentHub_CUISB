@@ -5,7 +5,7 @@
 // 21 Dec 2026; Attendance lives in the Home grid menu). Unbuilt pages are
 // coming-soon toasts, never dead taps.
 export type NavDestination =
-  | 'home' | 'timer' | 'calendar' | 'tasks' | 'plans'
+  | 'home' | 'feed' | 'timer' | 'calendar' | 'tasks' | 'plans'
   | 'papers' | 'notes' | 'gpa' | 'target' | 'attendance' | 'you' | 'settings';
 
 export type SecondaryAction =
@@ -21,6 +21,7 @@ export interface SecondaryNav {
 
 const META: Record<NavDestination, { icon: string; label: string; action: SecondaryAction }> = {
   home: { icon: 'home', label: 'Home', action: { kind: 'tab', tab: 'Today' } },
+  feed: { icon: 'feed', label: 'Feed', action: { kind: 'tab', tab: 'Feed' } },
   timer: { icon: 'clock', label: 'Timer', action: { kind: 'coming-soon', message: 'Timer — coming soon' } },
   calendar: { icon: 'calendar', label: 'Calendar', action: { kind: 'tab', tab: 'Timetable' } },
   tasks: { icon: 'check', label: 'Tasks', action: { kind: 'tab', tab: 'Tasks' } },
@@ -39,7 +40,8 @@ export function destinationMeta(destination: NavDestination): SecondaryNav {
 }
 
 const SLOT_PAIRS: Record<string, [NavDestination, NavDestination]> = {
-  Today: ['home', 'timer'],
+  Today: ['home', 'feed'],
+  Feed: ['home', 'feed'],
   Tasks: ['tasks', 'plans'],
   Papers: ['papers', 'notes'],
   Notes: ['papers', 'notes'],
@@ -64,6 +66,7 @@ export function slotDestination(
     case 'Tasks': return 'tasks';
     case 'Papers': return 'papers';
     case 'Notes': return 'notes';
+    case 'Feed': return 'feed';
     case 'Timetable': return 'calendar';
     case 'Gpa': return 'gpa';
     default: return 'you';
@@ -72,7 +75,8 @@ export function slotDestination(
 
 export function secondaryForDestination(current: NavDestination): SecondaryNav {
   switch (current) {
-    case 'home': return destinationMeta('timer');
+    case 'home': return destinationMeta('feed');
+    case 'feed': return destinationMeta('home');
     case 'timer': return destinationMeta('home');
     case 'tasks': return destinationMeta('plans');
     case 'plans': return destinationMeta('tasks');
@@ -112,10 +116,12 @@ export function pairToggleMode(
   destination: NavDestination,
   currentPairLevel?: unknown,
 ): PairToggleMode {
-  if ((current === 'gpa' && destination === 'target')
+  if ((current === 'home' && destination === 'feed')
+    || (current === 'gpa' && destination === 'target')
     || (current === 'tasks' && destination === 'plans')
     || (current === 'papers' && destination === 'notes')) return 'push';
-  if ((current === 'target' && destination === 'gpa')
+  if ((current === 'feed' && destination === 'home')
+    || (current === 'target' && destination === 'gpa')
     || (current === 'plans' && destination === 'tasks')
     || (current === 'notes' && destination === 'papers')) {
     return currentPairLevel === 1 ? 'pop' : 'replace';
@@ -125,8 +131,8 @@ export function pairToggleMode(
 
 /** History-state level for a pair destination entry. */
 export function pairLevelFor(destination: NavDestination): 0 | 1 | null {
-  if (destination === 'target' || destination === 'plans' || destination === 'notes') return 1;
-  if (destination === 'gpa' || destination === 'tasks' || destination === 'papers') return 0;
+  if (destination === 'feed' || destination === 'target' || destination === 'plans' || destination === 'notes') return 1;
+  if (destination === 'home' || destination === 'gpa' || destination === 'tasks' || destination === 'papers') return 0;
   return null;
 }
 
@@ -137,6 +143,7 @@ export function destinationForTab(tab: string | null): NavDestination {
     case 'Plans': return 'plans';
     case 'Papers': return 'papers';
     case 'Notes': return 'notes';
+    case 'Feed': return 'feed';
     case 'Gpa': return 'gpa';
     case 'Target': return 'target';
     case 'Attendance': return 'attendance';
@@ -157,7 +164,7 @@ export function toggleSpreadDirection(
   destination: NavDestination,
 ): 'out' | 'in' {
   const pairDefault: Partial<Record<NavDestination, NavDestination>> = {
-    home: 'home', timer: 'home',
+    home: 'home', feed: 'home', timer: 'home',
     tasks: 'tasks', plans: 'tasks',
     papers: 'papers', notes: 'papers',
     gpa: 'gpa', target: 'gpa',

@@ -72,7 +72,8 @@ export type IconName =
   | 'pdf'
   | 'link'
   | 'search'
-  | 'sort';
+  | 'sort'
+  | 'feed';
 
 export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: { name: IconName; className?: string; strokeWidth?: number; percent?: number }) {
   const common = {
@@ -112,6 +113,9 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
       return <svg {...common}><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7L12.5 18.5" /></svg>;
     case 'search':
       return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
+    case 'feed':
+      // Stacked posts with a dot: the feed (Jim, 27 Dec 2026).
+      return <svg {...common}><path d="M4 5h16M4 10h16M4 15h10" /><circle cx="19" cy="19" r="1.6" fill="currentColor" stroke="none" /><path d="M4 19h7" /></svg>;
     case 'sort':
       // Lines shrinking top to bottom with a down arrow: the
       // Notes slider sort button (Jim, 25 Dec 2026).

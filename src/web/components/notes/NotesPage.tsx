@@ -1,18 +1,17 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  MATERIAL_KINDS, canManageMaterials, materialIsOpenable, feedPosts, searchNotesCourses, type Material, type MaterialKind, type MaterialPost } from '@shared/materials';
+  MATERIAL_KINDS, canManageMaterials, materialIsOpenable, searchNotesCourses, type Material, type MaterialKind } from '@shared/materials';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { mergeSavedPapers } from '@shared/savedPapers';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
-import { Card, Icon, Skeleton } from '../shared';
-import PostForm from './PostForm';
-import FeedPost, { kindLabel } from './FeedPost';
+import { Card, Icon } from '../shared';
+import { kindLabel } from '../feed/FeedPost';
 import CourseMaterials, { MaterialRow } from './CourseMaterials';
 import ExpandableSearch from '../shared/ExpandableSearch';
 import {
   applyMaterialBookmarkToggle, fetchCourseMaterials,
-  fetchFeedPage, fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
+  fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadPendingMaterialSaved,
   loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
@@ -56,41 +55,10 @@ export default function NotesPage({
   const canBookmark = Boolean(userId);
   const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
   const [savedRows, setSavedRows] = useState<Material[]>([]);
-  const [view, setView] = useState<'feed' | 'courses' | 'saved' | 'recent'>(
-    () => (params.get('view') === 'courses' ? 'courses' : 'feed'));
-  // Feed -> courses is a real history entry (Jim, 27 Dec 2026):
-  // phone back from the course list returns to the feed, and
-  // back from a course returns to the course list, never out
-  // to the previous tab.
-  const prevViewParamRef = useRef(params.get('view'));
-  useEffect(() => {
-    const viewParam = new URLSearchParams(location.search).get('view');
-    if (viewParam !== prevViewParamRef.current) {
-      prevViewParamRef.current = viewParam;
-      if (!courseParam) setView(viewParam === 'courses' ? 'courses' : 'feed');
-    }
-  }, [location.search, courseParam]);
-  // Feed pages come from the server (own courses only, 10 posts
-  // at a time, lazy on scroll) — never every material (Jim,
-  // 27 Dec 2026). Course counts are a separate aggregate.
-  const [feed, setFeed] = useState<MaterialPost[] | null>(null);
-  const [feedCursor, setFeedCursor] = useState<string | null>(null);
-  const [feedLoading, setFeedLoading] = useState(false);
-  const feedSentinelRef = useRef<HTMLDivElement>(null);
+  // Notes opens straight on the course list; the feed lives
+  // under the Home hero now (Jim, 27 Dec 2026).
+  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [counts, setCounts] = useState<MaterialCourseCounts[]>([]);
-  const [navHidden, setNavHidden] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  useEffect(() => {
-    const onSheet = (event: Event) => setSheetOpen(Boolean((event as CustomEvent).detail));
-    window.addEventListener('studenthub-sheet-open', onSheet);
-    return () => window.removeEventListener('studenthub-sheet-open', onSheet);
-  }, []);
-  useEffect(() => {
-    const onNav = (event: Event) => setNavHidden(Boolean((event as CustomEvent).detail));
-    window.addEventListener('studenthub-nav-hidden', onNav);
-    return () => window.removeEventListener('studenthub-nav-hidden', onNav);
-  }, []);
-  const [postOpen, setPostOpen] = useState(false);
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [courseQuery, setCourseQuery] = useState('');
@@ -154,8 +122,8 @@ export default function NotesPage({
   // Never strand the user in a view whose header button vanished
   // (signed out, or the last recent was deleted).
   useEffect(() => {
-    if (view === 'saved' && !canBookmark) setView('feed');
-    if (view === 'recent' && recents.length === 0) setView('feed');
+    if (view === 'saved' && !canBookmark) setView('courses');
+    if (view === 'recent' && recents.length === 0) setView('courses');
   }, [view, canBookmark, recents.length]);
   const handleBookmark = (material: Material) => {
     const on = applyMaterialBookmarkToggle(material.id, userId, bookmarks.includes(material.id));
@@ -171,27 +139,13 @@ export default function NotesPage({
     const refresh = () => {
       void fetchMaterialCounts().then((rows) => { if (!cancelled) setCounts(rows); })
         .catch(() => { /* counts are a bonus until courses open */ });
-      if (!courseParam) {
-        setFeedLoading(true);
-        void fetchFeedPage(myCodesKey ? myCodesKey.split(',') : [], null)
-          .then((page) => {
-            if (cancelled) return;
-            setFeed(page.posts); setFeedCursor(page.nextCursor); setLoadError('');
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setFeed((prev) => prev ?? []);
-              setLoadError('Could not load notes. Check your connection and reopen.');
-            }
-          })
-          .finally(() => { if (!cancelled) setFeedLoading(false); });
-      } else if (courseParam === 'all') {
+      if (courseParam === 'all') {
         // All-courses page is the one place every material loads.
         void fetch('/api/materials', { credentials: 'include' })
           .then((r) => r.json() as Promise<{ materials?: Material[] }>).then((data) => {
             if (!cancelled) setMaterials(Array.isArray(data.materials) ? data.materials : []);
           }).catch(() => { if (!cancelled) setMaterials([]); });
-      } else {
+      } else if (courseParam) {
         void fetchCourseMaterials(courseParam.toUpperCase())
           .then((rows) => { if (!cancelled) { setMaterials(rows); setLoadError(''); } })
           .catch(() => {
@@ -215,27 +169,6 @@ export default function NotesPage({
     window.addEventListener('online', refresh);
     return () => { cancelled = true; window.removeEventListener('online', refresh); };
   }, [userId, courseParam, myCodesKey]);
-
-  // Lazy feed: next page when the sentinel nears the viewport.
-  useEffect(() => {
-    const node = feedSentinelRef.current;
-    if (!node || view !== 'feed' || !feedCursor || feedLoading) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      setFeedLoading(true);
-      void fetchFeedPage(myCodesKey ? myCodesKey.split(',') : [], feedCursor)
-        .then((page) => {
-          setFeed((prev) => [...(prev ?? []),
-            ...page.posts.filter((post) => !(prev ?? []).some((p) => p.key === post.key))]);
-          setFeedCursor(page.nextCursor);
-        })
-        .catch(() => { /* keep cursor; scrolling again retries */ })
-        .finally(() => setFeedLoading(false));
-    }, { rootMargin: '600px' });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [view, feedCursor, feedLoading, myCodesKey, feed?.length]);
 
   // While a PPT/PPTX is converting, poll the list so the row
   // flips to ready/failed without reopening the page.
@@ -290,7 +223,7 @@ export default function NotesPage({
     ? searchNotesCourses(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery)
     : otherCourses.map((course) => ({ ...course, mine: false }));
   // Saved shows every bookmark: union list, recents, server rows.
-  const savedMaterials = [...list, ...(feed ?? []).flatMap((post) => post.attachments), ...recents, ...savedRows]
+  const savedMaterials = [...list, ...recents, ...savedRows]
     .filter((material, index, all) => bookmarks.includes(material.id)
       && all.findIndex((other) => other.id === material.id) === index);
 
@@ -459,22 +392,16 @@ export default function NotesPage({
           <h1 className="text-[27px] font-extrabold tracking-[-0.4px] text-[#172235]">Notes</h1>
           <div className="flex shrink-0 items-center gap-1">
             {canBookmark && (
-              <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'feed' : 'saved')}
+              <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
                 className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
                 <Icon name="bookmark" className="h-[21px] w-[21px]" strokeWidth={2.2} />
                 {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
               </button>
             )}
             {recents.length > 0 && (
-              <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'feed' : 'recent')}
+              <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
                 className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
                 <Icon name="clock" className="h-[21px] w-[21px]" strokeWidth={2.2} />
-              </button>
-            )}
-            {canManage && (
-              <button type="button" onClick={() => setPostOpen(true)}
-                className="ml-1 shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm" style={{ minHeight: 0 }}>
-                + Add
               </button>
             )}
           </div>
@@ -488,61 +415,6 @@ export default function NotesPage({
           {toast}
         </p>
       )}
-      {view === 'feed' && feed === null && <Skeleton rows={4} card />}
-
-      {view === 'feed' && feed !== null && (
-        <section className="mb-4 pb-16">
-          {/* Thumb-reachable Courses pill; slides down with the
-              navbar when it hides, back up when it returns
-              (Jim, 27 Dec 2026). */}
-          {!openMaterial && !postOpen && !sheetOpen && (
-          <button type="button" onClick={() => navigate('/?tab=notes&view=courses', {
-            replace: true,
-            state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 1 },
-          })}
-            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#344054] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
-            style={{ minHeight: 0, bottom: navHidden
-              ? 'calc(env(safe-area-inset-bottom) + 20px)'
-              : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
-            Courses <Icon name="chevron" className="h-4 w-4" />
-          </button>
-          )}
-          {feed.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#667085]">
-              Nothing new in your courses yet.
-            </p>
-          ) : (
-            <div>
-              {feed.map((post) => (
-                <FeedPost key={post.key} post={post}
-                  bookmarked={post.attachments.length > 0
-                    && post.attachments.every((m) => bookmarks.includes(m.id))}
-                  onBookmark={canBookmark ? () => {
-                    const all = post.attachments.every((m) => bookmarks.includes(m.id));
-                    for (const m of post.attachments) {
-                      if (bookmarks.includes(m.id) === all) handleBookmark(m);
-                    }
-                  } : undefined}
-                  canManage={canManage}
-                  courses={myCourses} uploaderName={userName}
-                  onEditPost={() => { void fetchFeedPage(myCourses.map((c) => c.code), null)
-                    .then((page) => { setFeed(page.posts); setFeedCursor(page.nextCursor); }).catch(() => {});
-                    void fetchMaterialCounts().then(setCounts).catch(() => {}); }}
-                  onDeletePost={(documents) => {
-                    setFeed((prev) => (prev ?? []).filter((item) => item.key !== post.key));
-                    if (documents) void fetchMaterialCounts().then(setCounts).catch(() => {});
-                  }}
-                  onOpen={(material) => handleOpen(material, post.attachments)} />
-              ))}
-              <div ref={feedSentinelRef} aria-hidden className="h-2" />
-              {feedLoading && feedCursor && (
-                <p className="py-3 text-center text-xs text-[#98a2b3]">Loading more…</p>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
       {(view === 'saved' || view === 'recent') && (
         <section className="notes-list-view mb-4">
           <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">
@@ -574,26 +446,8 @@ export default function NotesPage({
 
       {view === 'courses' && (
         <section className="mb-4 pb-16">
-          {/* Same place as the feed Courses pill, right side (Jim,
-              27 Dec 2026): back to the feed. */}
-          {!openMaterial && !postOpen && !sheetOpen && (
-          <button type="button" onClick={() => navigate('/?tab=notes', {
-            replace: true,
-            state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 1 },
-          })}
-            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#344054] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
-            style={{ minHeight: 0, bottom: navHidden
-              ? 'calc(env(safe-area-inset-bottom) + 20px)'
-              : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
-            <Icon name="chevron-left" className="h-4 w-4" /> Feed
-          </button>
-          )}
           <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2">
-              <button type="button" aria-label="Back to feed" onClick={() => navigate(-1)}
-                className="flex h-7 w-7 items-center justify-center text-[#16336d]" style={{ minHeight: 28, minWidth: 28 }}>
-                <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
-              </button>
               <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
                 YOUR COURSES · {myCourses.length}
               </h2>
@@ -649,18 +503,6 @@ export default function NotesPage({
             )
           )}
         </section>
-      )}
-      {postOpen && (
-        <PostForm courses={myCourses} initialCourse={null} initialKind="slides"
-          uploaderName={userName} onClose={() => setPostOpen(false)}
-          onPosted={(posted) => {
-            setFeed((prev) => [...feedPosts(posted, myCourses.map((c) => c.code)),
-              ...(prev ?? []).filter((post) => !posted.some((m) => post.attachments.some((a) => a.id === m.id)))]);
-            void fetchMaterialCounts().then(setCounts).catch(() => {});
-            setPostOpen(false);
-            setToast('Posted');
-            window.setTimeout(() => setToast(''), 1800);
-          }} />
       )}
       {viewer}
     </main>

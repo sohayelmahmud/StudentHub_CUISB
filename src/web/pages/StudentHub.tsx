@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/shared';
 const loadTimetableTab = () => import('@/components/schedule/TimetableTab');
 const loadPapersPage = () => import('@/components/papers/PapersPage');
 const loadNotesPage = () => import('@/components/notes/NotesPage');
+const loadFeedPage = () => import('@/components/feed/FeedPage');
 const loadTasksPage = () => import('@/components/tasks/TasksPage');
 const loadStudyPlansPage = () => import('@/components/study/StudyPlansPage');
 const loadPaperViewer = () => import('@/components/papers/PaperViewer');
@@ -40,6 +41,7 @@ const loadAttendancePage = () => import('@/components/attendance/AttendancePage'
 const TimetableTab = lazy(loadTimetableTab);
 const PapersPage = lazy(loadPapersPage);
 const NotesPage = lazy(loadNotesPage);
+const FeedPage = lazy(loadFeedPage);
 const TasksPage = lazy(loadTasksPage);
 const StudyPlansPage = lazy(loadStudyPlansPage);
 const PaperViewer = lazy(loadPaperViewer);
@@ -240,7 +242,7 @@ export default function StudentHub({
       navigate(`/${tabSearch(initialTab)}`, {
         state: {
           activeTab: initialTab, seeded: true,
-          pairLevel: initialTab === 'Gpa' || initialTab === 'Tasks' || initialTab === 'Papers' ? 0 : null,
+          pairLevel: initialTab === 'Feed' ? 1 : initialTab === 'Gpa' || initialTab === 'Tasks' || initialTab === 'Papers' ? 0 : null,
         },
       });
     }
@@ -257,7 +259,7 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Gpa' || pendingTab === 'Tasks' || pendingTab === 'Papers' ? 0 : null } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Feed' ? 1 : pendingTab === 'Gpa' || pendingTab === 'Tasks' || pendingTab === 'Papers' ? 0 : null } });
       setActiveTab(pendingTab);
       return;
     }
@@ -322,7 +324,7 @@ export default function StudentHub({
         seeded: true,
         // Plans/Target pushed by the toggle are the pair upper
         // level; Tasks/GPA are the base. Other tabs: no level.
-        pairLevel: (tab === 'Plans' || tab === 'Target' || tab === 'Notes') && pairMode === 'push' ? 1
+        pairLevel: (tab === 'Feed' || tab === 'Plans' || tab === 'Target' || tab === 'Notes') && pairMode === 'push' ? 1
           : tab === 'Tasks' || tab === 'Gpa' || tab === 'Papers' ? 0 : null,
       },
     });
@@ -384,6 +386,7 @@ export default function StudentHub({
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(() => loadRecentPapers(user?.id ?? null));
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
+  const [feedPostSignal, setFeedPostSignal] = useState(0);
   const [crSections, setCrSections] = useState<CrSection[]>([]);
   const [crApplication, setCrApplication] = useState<CrApplication | null>(null);
   const [openProgramPickerSignal, setOpenProgramPickerSignal] = useState(0);
@@ -871,7 +874,7 @@ export default function StudentHub({
   // cached chunk. Shared queue with App — see idlePrefetch.
   useEffect(() => {
     prefetchOnIdle([
-      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage], [2, loadNotesPage],
+      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage], [2, loadNotesPage], [2, loadFeedPage],
       [3, loadDashboard], [4, loadStudyPlansPage], [5, loadYouTab],
       [6, loadTargetGpaPage], [7, loadAttendancePage], [8, loadPaperViewer],
     ]);
@@ -1462,14 +1465,14 @@ export default function StudentHub({
   };
   if (invalidRoute) return <ErrorPage kind="404" />;
   return (
-    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${activeTab === 'Gpa' || activeTab === 'Target' || activeTab === 'Attendance' || activeTab === 'Notes' ? 'desktop-wide' : ''} ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${activeTab === 'Gpa' || activeTab === 'Target' || activeTab === 'Attendance' || activeTab === 'Notes' ? 'desktop-wide' : ''} ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' || activeTab === 'Feed' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
       <Suspense fallback={<Skeleton rows={4} card />}>
       {/* Top-right trio lives on Home only (TodayTab header); other
           pages keep their original headers (Jim, 20 Dec 2026). */}
-      {activeTab === 'Today' && (
+      {(activeTab === 'Today' || activeTab === 'Feed') && (
         <TodayTab
           greeting={greeting}
           name={user?.name}
@@ -1520,6 +1523,18 @@ export default function StudentHub({
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
           upcomingMakeup={upcomingMakeup}
+          feedMode={activeTab === 'Feed'}
+          canPost={isOwner}
+          onPost={() => setFeedPostSignal((n) => n + 1)}
+          feedContent={activeTab === 'Feed' ? (
+            <FeedPage
+              myCourses={visibleSchedule.courses}
+              isOwner={isOwner}
+              userId={user?.id ?? null}
+              userName={user?.name ?? null}
+              postSignal={feedPostSignal}
+            />
+          ) : undefined}
         />
       )}
       {activeTab === 'Timetable' && (

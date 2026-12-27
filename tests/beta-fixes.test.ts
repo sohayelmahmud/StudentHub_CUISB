@@ -161,7 +161,7 @@ test('SW update reload waits for dirty forms', () => {
 
 test('top margin reduced on all pages, status bar follows theme top colour', () => {
   const hub = read('src/web/pages/StudentHub.tsx');
-  assert.match(hub, /'pb-6 pt-3' : activeTab === 'Today' \? 'pb-32 pt-2' : activeTab === 'Attendance' \? 'pb-32 pt-0' : 'pb-32 pt-3'/);
+  assert.match(hub, /'pb-6 pt-3' : activeTab === 'Today' \|\| activeTab === 'Feed' \? 'pb-32 pt-2' : activeTab === 'Attendance' \? 'pb-32 pt-0' : 'pb-32 pt-3'/);
   const theme = read('src/web/lib/theme.ts');
   assert.match(theme, /glass: \{ light: '#c7dbfb', dark: '#16233d' \}/);
   assert.match(theme, /primary: \{ light: '#f3f4f1', dark: '#10141c' \}/);

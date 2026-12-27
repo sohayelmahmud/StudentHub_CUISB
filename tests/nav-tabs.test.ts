@@ -18,8 +18,10 @@ test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults',
   assert.equal(slotDestination('Gpa', 'home'), 'gpa');
   assert.equal(slotDestination('Tasks', 'plans'), 'plans');
   assert.equal(secondaryForDestination('plans').destination, 'tasks');
-  assert.equal(slotDestination('Today', 'timer'), 'timer');
-  assert.equal(secondaryForDestination('home').label, 'Timer');
+  assert.equal(slotDestination('Today', 'feed'), 'feed');
+  assert.equal(secondaryForDestination('home').label, 'Feed');
+  assert.equal(secondaryForDestination('feed').destination, 'home');
+  assert.equal(destinationForTab('Feed'), 'feed');
   assert.equal(slotDestination('Papers', 'notes'), 'notes');
   assert.deepEqual(secondaryForDestination('papers').action, { kind: 'tab', tab: 'Notes' });
   assert.equal(slotDestination('Gpa', 'target'), 'target');
@@ -302,6 +304,8 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // Jim, 20 Dec 2026: prev -> GPA (level 3) -> Target
   // (level 4); back Target -> GPA -> prev, however many times
   // he toggled. Same for Tasks (base) -> Plans (upper).
+  assert.equal(pairToggleMode('home', 'feed'), 'push');
+  assert.equal(pairToggleMode('feed', 'home', 1), 'pop');
   assert.equal(pairToggleMode('gpa', 'target'), 'push');
   assert.equal(pairToggleMode('target', 'gpa', 1), 'pop');
   assert.equal(pairToggleMode('target', 'gpa', null), 'replace');
@@ -384,7 +388,7 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
   assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
-  assert.match(hub, /pairLevel: \(tab === 'Plans' \|\| tab === 'Target' \|\| tab === 'Notes'\) && pairMode === 'push' \? 1/);
+  assert.match(hub, /pairLevel: \(tab === 'Feed' \|\| tab === 'Plans' \|\| tab === 'Target' \|\| tab === 'Notes'\) && pairMode === 'push' \? 1/);
   assert.match(hub, /navigate\('\/\?tab=gpa', \{ state: \{ activeTab: 'Gpa', pairLevel: 0, seeded: true \} \}\);/);
   assert.match(hub, /navigate\('\/\?tab=target', \{ state: \{ activeTab: 'Target', pairLevel: 1, seeded: true \} \}\);/);
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);

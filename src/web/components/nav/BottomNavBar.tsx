@@ -31,12 +31,11 @@ export default function BottomNavBar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  // Notes feed: scroll down hides the navbar, scroll up brings
+  // Feed: scroll down hides the navbar, scroll up brings
   // it back (Jim, 27 Dec 2026). Only on the feed itself.
   const [navHidden, setNavHidden] = useState(false);
   const lastScrollY = useRef(0);
-  const onNotesFeed = new URLSearchParams(location.search).get('tab') === 'notes'
-    && !new URLSearchParams(location.search).has('course');
+  const onNotesFeed = new URLSearchParams(location.search).get('tab') === 'feed';
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('studenthub-nav-hidden', { detail: navHidden }));
   }, [navHidden]);

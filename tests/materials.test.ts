@@ -997,6 +997,13 @@ test('feed paginates own courses server-side; counts aggregate', async () => {
   const counts = await (await req(env, null, '/api/materials/counts')).json();
   assert.equal(counts.courses.find((c: any) => c.code === 'CSC102').total, 13);
   assert.equal(counts.courses.find((c: any) => c.code === 'HUM120').counts.notes, 1);
-  const course = await (await req(env, null, '/api/materials?course=CSC102')).json();
+  const courseRes = await req(env, null, '/api/materials?course=CSC102');
+  // List is never cached: counts and inside list must agree
+  // right after a direct upload (HUM120 Slides 1 vs 0).
+  assert.equal(courseRes.headers.get('cache-control'), 'no-store');
+  const course = await courseRes.json();
   assert.equal(course.materials.length, 13);
+  const hum = await (await req(env, null, '/api/materials?course=HUM120')).json();
+  assert.equal(hum.materials.filter((m: any) => m.kind === 'notes').length,
+    counts.courses.find((c: any) => c.code === 'HUM120').counts.notes);
 });
