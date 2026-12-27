@@ -7,7 +7,7 @@ test('about info: version, repo, whats new releases', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
   assert.ok(WHATS_NEW.length >= 3);
   assert.equal(WHATS_NEW[0].version, APP_VERSION);
-  assert.equal(APP_VERSION, '1.1.0');
+  assert.equal(APP_VERSION, '1.2.0');
   for (const release of WHATS_NEW) {
     assert.match(release.version, /^\d+\.\d+\.\d+$/);
     assert.ok(release.date);
