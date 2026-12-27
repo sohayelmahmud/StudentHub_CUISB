@@ -75,10 +75,38 @@ html[data-mode="dark"] :where(input, select, textarea)[class*="border"]:not([cla
   box-shadow: 0 0 0 1px #a9c2f5;
 }
 .notes-search:focus-within {
-  box-shadow: 0 0 0 2px #16336d;
+  box-shadow: none;
+  outline: none;
+}
+.expandable-search-input:focus {
+  outline: none;
+  border: none;
+  box-shadow: none;
+}
+/* Expandable search: smooth width both ways (Jim, 27 Dec 2026). */
+.expandable-search {
+  transition: width 340ms cubic-bezier(0.22, 1, 0.36, 1), right 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.expandable-search-input,
+.expandable-search-close {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.expandable-search.is-open .notes-search { background-color: #fff; }
+html[data-mode="dark"] .expandable-search { --expandable-search-bg: rgba(26,33,48,.96); }
+.expandable-search.is-open .expandable-search-input,
+.expandable-search.is-open .expandable-search-close {
+  opacity: 1;
+  transition-delay: 90ms;
 }
 html[data-mode="dark"] .notes-search:focus-within {
-  box-shadow: 0 0 0 2px #a9c2f5;
+  box-shadow: none;
+  outline: none;
+}
+.expandable-search-input:focus {
+  outline: none;
+  border: none;
+  box-shadow: none;
 }
 
 :where(button, a[href], input, select, textarea) {
@@ -726,3 +754,17 @@ html[data-theme="glass"] button.notes-all-toggle span.notes-all-toggle-knob, htm
   background-color: #ffffff !important; backdrop-filter: none !important;
 }
 html[data-mode="dark"] [class*="border-[#eef2f8]"] { border-color: #2a3345 !important; }
+
+/* Post form redesign (mock 12, Jim 27 Dec 2026): clean page,
+   text dropdowns, no picker outline/ring in any theme. */
+.post-form, .navbar-edit-page { background: linear-gradient(180deg,#eaf1fc 0%,#f6f8fb 42%,#faf3e7 100%); color:#172235; }
+html[data-mode="dark"] .post-form, html[data-mode="dark"] .navbar-edit-page { background: linear-gradient(180deg,#0b1220 0%,#0e1626 55%,#101827 100%); color:#e6ebf2; }
+.post-form .post-select, .post-form .post-input { border:0 !important; outline:none !important; box-shadow:none !important; min-height:0 !important; padding-top:0; padding-bottom:0; line-height:1.25; }
+.post-form .post-select:focus, .post-form .post-input:focus { border:0 !important; outline:none !important; box-shadow:none !important; }
+html[data-mode="dark"] .post-form select, html[data-mode="dark"] .post-form input, html[data-mode="dark"] .post-form textarea { background-color:transparent; }
+html[data-mode="dark"] .post-form .post-addbar { background:rgba(24,35,56,.96) !important; border-color:rgba(190,205,230,.14) !important; }
+
+/* Teacher field readable in dark; list overlays caption. */
+html[data-mode="dark"] .post-form .teacher-row, html[data-mode="dark"] .post-form .teacher-input,
+html[data-mode="dark"] .post-form .teacher-input::placeholder { color:#9db8e8 !important; }
+.post-form button:focus, .post-form button:focus-visible { outline:none !important; box-shadow:none !important; }

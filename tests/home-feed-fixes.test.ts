@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+test('27 Dec six fixes', () => {
+  const papers = read('src/web/components/papers/PapersPage.tsx');
+  assert.match(papers, /setStagedFiles/);
+  assert.doesNotMatch(papers, /void handleFiles\(e\.target\.files\)/);
+  assert.match(read('src/web/components/tasks/TasksCard.tsx'), /\(hasAny \|\| loadError\)/);
+  assert.doesNotMatch(read('src/web/components/schedule/TimetableTab.tsx'), /No deadlines\{/);
+  const today = read('src/web/components/schedule/TodayTab.tsx');
+  assert.match(today, /allClassesOff/);
+  assert.match(today, /restOnly=\{Boolean\(heroExam\)\}/);
+  assert.match(read('src/web/components/exams/ExamCard.tsx'), /Rest of the exams/);
+  const app = read('src/web/App.tsx');
+  assert.doesNotMatch(app, /Continue offline/);
+  assert.match(app, /last update/);
+  const hub = read('src/web/pages/StudentHub.tsx');
+  assert.match(hub, /BFS from Home/);
+  assert.match(hub, /requestIdleCallback\(refresh/);
+});
+
+import { allClassesPermanentlyOffBefore } from '../src/shared/classExceptions.ts';
+
+test('permanent off takes effect next day, not on the off date', () => {
+  const slot = { id: 's1', course_code: 'CSC241', day_of_week: 'Monday', start_time: '08:30', end_time: '10:00', room: '1' };
+  const ex = [{ id: 'e1', program: 'BCS', semester: 2, section: null, slotId: 's1', courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'off' as const, startDate: '2026-12-27', endDate: null, permanent: true, note: '', link: '' }];
+  assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-27'), false);
+  assert.equal(allClassesPermanentlyOffBefore([slot], ex, '2026-12-28'), true);
+  assert.equal(allClassesPermanentlyOffBefore([], ex, '2026-12-28'), false);
+});

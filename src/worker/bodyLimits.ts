@@ -8,10 +8,13 @@ import { bodyLimit } from 'hono/body-limit';
 // everything else stays at 256 KB.
 const KB = 1024;
 const BODY_LIMITS: Array<{ method: string; path: RegExp; maxSize: number }> = [
-    // Owner paper upload: files up to 10 MB each (papers.ts).
-    { method: 'POST', path: /^\/api\/admin\/papers\/upload$/, maxSize: 12 * 1024 * KB },
-    // Owner material upload: one PDF up to 10 MB (materials.ts).
-    { method: 'POST', path: /^\/api\/materials$/, maxSize: 12 * 1024 * KB },
+    // Owner uploads: per-file cap is the owner's maxUploadMb
+    // setting (up to 100 MB, enforced in the handlers against
+    // B2); this body cap only leaves room for that + envelope.
+    // Papers arrive as a batch, so allow several max-size files.
+    { method: 'POST', path: /^\/api\/admin\/papers\/upload$/, maxSize: 512 * 1024 * KB },
+    { method: 'POST', path: /^\/api\/materials$/, maxSize: 110 * 1024 * KB },
+    { method: 'PATCH', path: /^\/api\/materials\/\d+$/, maxSize: 110 * 1024 * KB },
     // CR verification: 3 screenshots x 2 MB + multipart overhead.
     { method: 'POST', path: /^\/api\/studenthub\/cr\/apply$/, maxSize: 7 * 1024 * KB },
     // Guest sync: 20 semesters / 200 courses / 2,000 marks.

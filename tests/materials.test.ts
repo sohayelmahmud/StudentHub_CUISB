@@ -302,7 +302,7 @@ test('owner uploads to B2 then DB; guest and non-owner are denied writes', async
 
 // ─── Validation ──────────────────────────────────────────────────
 
-test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () => {
+test('PDF magic bytes, B2 cap, kind and link rules are enforced', async () => {
   const h = makeDb(); const env = envFor(h);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
@@ -312,8 +312,8 @@ test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () =>
     let res = await upload(env, owner, base,
       { name: 'x.pdf', bytes: new TextEncoder().encode('not a pdf at all') });
     assert.equal(res.status, 400);
-    // Over 10 MB (valid magic, too big).
-    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    // Over the B2 cap (default 50 MB; valid magic, too big).
+    const big = new Uint8Array(50 * 1024 * 1024 + 1);
     big.set(PDF.subarray(0, 5));
     res = await upload(env, owner, base, { name: 'big.pdf', bytes: big });
     assert.equal(res.status, 413);
@@ -346,14 +346,14 @@ test('PDF magic bytes, 10 MB cap, kind and link rules are enforced', async () =>
     assert.equal(material.linkUrl, 'https://example.com/rosen');
     assert.equal((await req(env, null, `/api/materials/${material.id}/file`)).status, 404);
 
-    // PATCH cannot strip the only link from a link-only resource,
-    // nor move a link onto slides.
+    // PATCH cannot strip the only link from a link-only resource.
+    // Post links may sit under any type (27 Dec 2026).
     const patch = (body: any) => req(env, owner, `/api/materials/${material.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     assert.equal((await patch({ linkUrl: null })).status, 400);
-    assert.equal((await patch({ kind: 'slides' })).status, 400);
+    assert.equal((await patch({ kind: 'slides' })).status, 200);
     assert.equal((await patch({ kind: 'notes', linkUrl: null })).status, 400);
   } finally { b2.restore(); }
 });
@@ -945,4 +945,65 @@ test('owner title edit with the full sheet payload saves (ready + converting)', 
     assert.equal(row.title, '02. Lecture 2 — Sets');
     assert.equal(row.conversion_status, 'converting');
   } finally { b2.restore(); }
+});
+
+test('feedPosts: own courses only, attachments grouped, newest first', async () => {
+  const { feedPosts } = await import('../src/shared/materials.ts');
+  const base = {
+    courseId: 'CSC241', courseName: 'OOP', kind: 'slides', label: null,
+    details: null, linkUrl: null, sizeBytes: 1, hasFile: true,
+    createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z',
+  };
+  const posts = feedPosts([
+    { ...base, id: 1, courseCode: 'CSC241', title: 'A', postId: 9, caption: 'hi', uploaderName: 'Sohayel Mahmud' },
+    { ...base, id: 2, courseCode: 'CSC241', title: 'B', postId: 9 },
+    { ...base, id: 3, courseCode: 'BIO310', title: 'C', postId: 10, createdAt: '2026-12-28T00:00:00Z' },
+    { ...base, id: 4, courseCode: 'CSC241', title: 'Old', postId: null, createdAt: '2026-12-26T00:00:00Z' },
+  ], ['CSC241']);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].attachments.length, 2);
+  assert.equal(posts[0].caption, 'hi');
+});
+
+test('feed paginates own courses server-side; counts aggregate', async () => {
+  const h = makeDb(); const env = envFor(h);
+  await req(env, null, '/api/materials/feed?courses=CSC102');
+  for (let i = 1; i <= 12; i++) {
+    h.raw(`INSERT INTO material_posts (course_id, kind, caption, created_at)
+      VALUES ('CSC102','slides',NULL,?)`,
+      `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`);
+    h.raw(`INSERT INTO course_materials
+      (course_id, kind, title, storage_key, created_at, updated_at, post_id)
+      VALUES ('CSC102','slides',?, 'k', ?, ?, ?)`,
+      `L${i}`, `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`,
+      `2026-12-${String(i).padStart(2, '0')}T00:00:00.000Z`, i);
+  }
+  // Direct course-list upload: no post, must stay out of feed.
+  h.raw(`INSERT INTO course_materials
+    (course_id, kind, title, storage_key, created_at, updated_at)
+    VALUES ('CSC102','slides','Direct','k','2026-12-25T00:00:00.000Z','2026-12-25T00:00:00.000Z')`);
+  h.raw(`INSERT INTO course_materials
+    (course_id, kind, title, storage_key, created_at, updated_at)
+    VALUES ('HUM120','notes','Other','k','2026-12-20T00:00:00.000Z','2026-12-20T00:00:00.000Z')`);
+  const page1 = await (await req(env, null,
+    '/api/materials/feed?courses=CSC102&limit=10')).json();
+  assert.equal(page1.posts.length, 10);
+  assert.equal(page1.posts[0].attachments[0].title, 'L12');
+  assert.ok(page1.nextCursor);
+  const page2 = await (await req(env, null,
+    `/api/materials/feed?courses=CSC102&limit=10&cursor=${encodeURIComponent(page1.nextCursor)}`)).json();
+  assert.deepEqual(page2.posts.map((p: any) => p.attachments[0].title), ['L2', 'L1']);
+  assert.equal(page2.nextCursor, null);
+  const counts = await (await req(env, null, '/api/materials/counts')).json();
+  assert.equal(counts.courses.find((c: any) => c.code === 'CSC102').total, 13);
+  assert.equal(counts.courses.find((c: any) => c.code === 'HUM120').counts.notes, 1);
+  const courseRes = await req(env, null, '/api/materials?course=CSC102');
+  // List is never cached: counts and inside list must agree
+  // right after a direct upload (HUM120 Slides 1 vs 0).
+  assert.equal(courseRes.headers.get('cache-control'), 'no-store');
+  const course = await courseRes.json();
+  assert.equal(course.materials.length, 13);
+  const hum = await (await req(env, null, '/api/materials?course=HUM120')).json();
+  assert.equal(hum.materials.filter((m: any) => m.kind === 'notes').length,
+    counts.courses.find((c: any) => c.code === 'HUM120').counts.notes);
 });

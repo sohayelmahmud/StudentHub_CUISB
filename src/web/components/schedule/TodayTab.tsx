@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
 import TasksCard from '../tasks/TasksCard';
@@ -8,7 +8,7 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import GridMenu from '../nav/GridMenu';
-import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
+import { allClassesPermanentlyOffBefore, applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { weekdayOfDate } from '@shared/makeup';
 import { pktToday } from '@shared/studyPlan';
 
@@ -110,6 +110,10 @@ export default function TodayTab({
   onSetSection,
   onOpenProfile,
   upcomingMakeup = [],
+  feedMode = false,
+  feedContent,
+  canPost = false,
+  onPost,
 }: {
   greeting: string;
   name?: string | null;
@@ -140,6 +144,13 @@ export default function TodayTab({
   onSetSection?: () => void;
   onOpenProfile?: () => void;
   upcomingMakeup?: MakeupClass[];
+  // Feed on the Home toggle (Jim, 27 Dec 2026): header,
+  // greeting and Explore stay, the hero card goes, feed fills
+  // below, and the profile slot becomes the post button.
+  feedMode?: boolean;
+  feedContent?: ReactNode;
+  canPost?: boolean;
+  onPost?: () => void;
 }) {
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
@@ -181,6 +192,19 @@ export default function TodayTab({
   const restSlots = remainingSlots.filter(
     (slot) => slot.id !== nextSlot?.id && slot.id !== activeSlot?.id
   );
+
+  // Classes permanently off and that date has passed (Jim,
+  // 27 Dec 2026): hero shows the next exam, golden card below
+  // shows the rest. Every slot must be covered by a permanent
+  // off exception whose date has fully passed (next day).
+  const todayIso = pktToday();
+  const exceptions = schedule.classExceptions ?? [];
+  const allClassesOff = allClassesPermanentlyOffBefore(schedule.slots, exceptions, todayIso);
+  const upcomingExams = exams.filter((exam) => exam.date >= todayIso);
+  const heroExam = allClassesOff ? upcomingExams[0] : undefined;
+  const examDays = heroExam
+    ? Math.round((Date.parse(`${heroExam.date}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000)
+    : 0;
 
   let heroStatusBadge = upcomingSlot ? `NEXT CLASS · ${upcomingLabel.toUpperCase()}` : 'NO CLASSES';
   if (heroSlot) {
@@ -244,30 +268,71 @@ export default function TodayTab({
             {today}
           </h1>
         </div>
-        <button
-          type="button" aria-label="Profile" title="Profile" onClick={() => onOpenProfile?.()}
-          className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-[13px] font-extrabold text-white transition-transform duration-300 active:scale-90"
-        >
-          {name?.trim() ? name.trim().slice(0, 1).toUpperCase() : <Icon name="user" className="h-[20px] w-[20px]" />}
-        </button>
+        {feedMode && canPost ? (
+          <button
+            type="button" aria-label="New post" title="New post" onClick={() => onPost?.()}
+            className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-white transition-transform duration-300 active:scale-90"
+          >
+            <Icon name="plus" className="h-[20px] w-[20px]" strokeWidth={2.6} />
+          </button>
+        ) : (
+          <button
+            type="button" aria-label="Profile" title="Profile" onClick={() => onOpenProfile?.()}
+            className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-[13px] font-extrabold text-white transition-transform duration-300 active:scale-90"
+          >
+            {name?.trim() ? name.trim().slice(0, 1).toUpperCase() : <Icon name="user" className="h-[20px] w-[20px]" />}
+          </button>
+        )}
       </header>
 
+      {!feedMode && (
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
         <div className="relative">
           <div className="flex items-center justify-between gap-2">
             <span className={`${heroMetaTypography} uppercase tracking-[0.06em] text-[#dce6ff]`}>
-              {heroStatusBadge}
+              {heroExam ? `NEXT EXAM · ${examDays <= 0 ? 'TODAY' : examDays === 1 ? 'TOMORROW' : `IN ${examDays} DAYS`}` : heroStatusBadge}
             </span>
             <span className={`${heroMetaTypography} text-white`}>
-              {heroSlot
-                ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time)
-                : upcomingSlot
-                  ? formatHeroTimeRange(upcomingSlot.slot.start_time, upcomingSlot.slot.end_time)
-                  : 'Today'}
+              {heroExam
+                ? formatHeroTimeRange(heroExam.startTime, heroExam.endTime)
+                : heroSlot
+                  ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time)
+                  : upcomingSlot
+                    ? formatHeroTimeRange(upcomingSlot.slot.start_time, upcomingSlot.slot.end_time)
+                    : 'Today'}
             </span>
           </div>
 
-          {heroSlot ? (
+          {heroExam ? (
+            <>
+              <h2 className="mt-2.5 text-[19px] font-bold leading-snug tracking-[-0.02em] text-white">
+                {heroExam.courseCode} - {heroExam.courseTitle}
+              </h2>
+              <p className="mt-1 text-xs font-medium text-white/80">
+                {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${heroExam.date}T12:00:00`))}
+                {heroExam.teacher ? ` · ${heroExam.teacher}` : ''}
+              </p>
+              {heroExam.rooms.length > 0 && (
+                <div className="mt-3">
+                  <span className="hero-room-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-2xs">
+                    <Icon name="pin" className="h-3.5 w-3.5" />
+                    {heroExam.rooms.join(' / ')}
+                  </span>
+                </div>
+              )}
+              {nextExamPapers && nextExamPapers.papers > 0 && (
+                <button type="button" onClick={onOpenPapers}
+                  className="mt-3 flex w-full items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-left" style={{ minHeight: 0 }}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/15"><Icon name="book" className="h-5 w-5" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-white">Past papers</span>
+                    <span className="mt-0.5 block text-xs text-white/75">{nextExamPapers.courseCode} · {nextExamPapers.papers} {nextExamPapers.papers === 1 ? 'paper' : 'papers'}</span>
+                  </span>
+                  <Icon name="chevron" className="h-4 w-4 shrink-0 text-white/70" />
+                </button>
+              )}
+            </>
+          ) : heroSlot ? (
             <>
               <h2 className="mt-2.5 text-[19px] font-bold leading-snug tracking-[-0.02em] text-white">
                 {heroSlot.course_code} -{' '}
@@ -342,8 +407,9 @@ export default function TodayTab({
           </div>
         </div>
       </section>
+      )}
 
-
+      {feedMode ? feedContent : (<>
       {loadError && (
         <Card compact dense className="mt-2" >
           <p role="alert" className="text-sm font-semibold text-[#172235]">Something failed to load</p>
@@ -356,7 +422,7 @@ export default function TodayTab({
         </Card>
       )}
 
-      {restSlots.length > 0 && (
+      {!heroExam && restSlots.length > 0 && (
         <Card compact dense className="mt-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#172235]">Rest of today</h2>
@@ -453,14 +519,13 @@ export default function TodayTab({
         </Card>
       ) : (
         <>
-          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} restOnly={Boolean(heroExam)} />
           <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} loadError={loadError} />
           <PlansCard userId={userId} onOpenPlans={onOpenPlans} />
         </>
       )}
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
-
-
+      </>)}
     </>
   );
 }

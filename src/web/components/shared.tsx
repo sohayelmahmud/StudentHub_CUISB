@@ -72,7 +72,8 @@ export type IconName =
   | 'pdf'
   | 'link'
   | 'search'
-  | 'sort';
+  | 'sort'
+  | 'feed';
 
 export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: { name: IconName; className?: string; strokeWidth?: number; percent?: number }) {
   const common = {
@@ -112,6 +113,18 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
       return <svg {...common}><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7L12.5 18.5" /></svg>;
     case 'search':
       return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
+    case 'feed':
+      // Jim's exact feed SVG (27 Dec 2026), in the shared icon
+      // file like every other icon.
+      return (
+        <svg className={className} viewBox="0 0 24 24" aria-hidden={true}>
+          <g fill="currentColor">
+            <path fillOpacity=".5" d="M12.552 8a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2zm0 9a1 1 0 1 0 0 2h4a1 1 0 1 0 0-2z" />
+            <path fillOpacity=".8" d="M12.552 5a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2zm0 9a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2z" />
+            <path d="M3.448 4.002a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1zm0 8.996a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1z" />
+          </g>
+        </svg>
+      );
     case 'sort':
       // Lines shrinking top to bottom with a down arrow: the
       // Notes slider sort button (Jim, 25 Dec 2026).
@@ -171,7 +184,7 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
     case 'trash':
       return <svg {...common}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
     case 'more':
-      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>;
     case 'check':
       return <svg {...common} strokeWidth={strokeWidth ?? 3}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':

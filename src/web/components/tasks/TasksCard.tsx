@@ -161,8 +161,11 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
       </div>
     </>
   );
+  // No deadlines -> no card at all, like Tasks (Jim, 27 Dec 2026).
+  // A load error still shows: silence is not an all-clear.
   return (
     <>
+    {(hasAny || loadError) && (
     <Card compact dense className="mt-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-[#172235]">Deadlines</h2>
@@ -181,8 +184,9 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
         {group('Upcoming', shownUpcoming, 'text-[#667085]')}
       </> : loadError
         ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">Deadlines could not be loaded — this is not an all-clear.</p>
-        : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
+        : null}
     </Card>
+    )}
     {settings.showOnHome && (own.today.length > 0 || own.upcoming.length > 0) && (
       <Card compact dense className="mt-2">
         <div className="flex items-center justify-between">

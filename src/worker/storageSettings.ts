@@ -13,7 +13,8 @@ export interface StorageSettings {
     popularityThreshold: number; // distinct signed-in openers
     cacheBudgetMb: number;       // total KV cache budget
     cacheTtlDays: number;        // 0 = no expiry
-    maxUploadMb: number;
+    maxUploadMb: number;         // KV cache-copy max file size
+    b2MaxUploadMb: number;       // B2 upload cap (originals)
 }
 
 export const DEFAULT_STORAGE_SETTINGS: StorageSettings = {
@@ -22,6 +23,7 @@ export const DEFAULT_STORAGE_SETTINGS: StorageSettings = {
     cacheBudgetMb: 800,
     cacheTtlDays: 30,
     maxUploadMb: 10,
+    b2MaxUploadMb: 50,
 };
 
 // KV values cap at 25 MB; an upload cap above that simply means
@@ -44,7 +46,8 @@ export function cleanStorageSettings(raw: any): StorageSettings {
         popularityThreshold: clampInt(raw.popularityThreshold, 1, 100, d.popularityThreshold),
         cacheBudgetMb: clampInt(raw.cacheBudgetMb, 10, 1024, d.cacheBudgetMb),
         cacheTtlDays: clampInt(raw.cacheTtlDays, 0, 3650, d.cacheTtlDays),
-        maxUploadMb: clampInt(raw.maxUploadMb, 1, 100, d.maxUploadMb),
+        maxUploadMb: clampInt(raw.maxUploadMb, 1, 25, d.maxUploadMb),
+        b2MaxUploadMb: clampInt(raw.b2MaxUploadMb, 1, 100, d.b2MaxUploadMb),
     };
 }
 
@@ -60,8 +63,11 @@ export async function ensureStorageSettingsSchema(db: D1Database): Promise<void>
                 cache_budget_mb INTEGER NOT NULL DEFAULT 800,
                 cache_ttl_days INTEGER NOT NULL DEFAULT 30,
                 max_upload_mb INTEGER NOT NULL DEFAULT 10,
+                b2_max_upload_mb INTEGER NOT NULL DEFAULT 50,
                 updated_at TEXT NOT NULL DEFAULT '')`,
         ).run();
+        // Existing tables predate the B2 cap column.
+        await db.prepare('ALTER TABLE storage_settings ADD COLUMN b2_max_upload_mb INTEGER NOT NULL DEFAULT 50').run().catch(() => undefined);
         ensuredDbs.add(db);
     } catch (e) { console.error('storage settings ensure failed', e); }
 }
@@ -74,17 +80,18 @@ export async function saveStorageSettings(
     await db.prepare(
         `INSERT INTO storage_settings
             (id, cache_mode, popularity_threshold, cache_budget_mb,
-             cache_ttl_days, max_upload_mb, updated_at)
-         VALUES (1, ?, ?, ?, ?, ?, ?)
+             cache_ttl_days, max_upload_mb, b2_max_upload_mb, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
             cache_mode = excluded.cache_mode,
             popularity_threshold = excluded.popularity_threshold,
             cache_budget_mb = excluded.cache_budget_mb,
             cache_ttl_days = excluded.cache_ttl_days,
             max_upload_mb = excluded.max_upload_mb,
+            b2_max_upload_mb = excluded.b2_max_upload_mb,
             updated_at = excluded.updated_at`,
     ).bind(clean.cacheMode, clean.popularityThreshold, clean.cacheBudgetMb,
-        clean.cacheTtlDays, clean.maxUploadMb, new Date().toISOString()).run();
+        clean.cacheTtlDays, clean.maxUploadMb, clean.b2MaxUploadMb, new Date().toISOString()).run();
     return clean;
 }
 
@@ -93,7 +100,7 @@ export async function loadStorageSettings(db: D1Database): Promise<StorageSettin
         await ensureStorageSettingsSchema(db);
         const row = await db.prepare(
             `SELECT cache_mode, popularity_threshold, cache_budget_mb,
-                    cache_ttl_days, max_upload_mb
+                    cache_ttl_days, max_upload_mb, b2_max_upload_mb
              FROM storage_settings WHERE id = 1`,
         ).first<any>();
         if (!row) return { ...DEFAULT_STORAGE_SETTINGS };
@@ -103,6 +110,7 @@ export async function loadStorageSettings(db: D1Database): Promise<StorageSettin
             cacheBudgetMb: row.cache_budget_mb,
             cacheTtlDays: row.cache_ttl_days,
             maxUploadMb: row.max_upload_mb,
+            b2MaxUploadMb: row.b2_max_upload_mb,
         });
     } catch {
         return { ...DEFAULT_STORAGE_SETTINGS };
@@ -156,7 +164,8 @@ export async function writeCacheCopy(
     env: Env, kind: 'material' | 'paper', id: number,
     bytes: Uint8Array, settings: StorageSettings,
 ): Promise<boolean> {
-    if (!env.PAPERS || bytes.length > KV_MAX_BYTES) return false;
+    // KV cap (owner setting) and KV's own 25 MB value cap both apply.
+    if (!env.PAPERS || bytes.length > Math.min(KV_MAX_BYTES, settings.maxUploadMb * 1024 * 1024)) return false;
     try {
         const options = settings.cacheTtlDays > 0
             ? { expirationTtl: settings.cacheTtlDays * 86400 } : undefined;

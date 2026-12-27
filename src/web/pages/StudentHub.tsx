@@ -9,7 +9,8 @@ import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
-import type { PairToggleMode } from '@shared/secondaryNav';
+import { destinationForTab, destinationMeta, pairLevelFor, pairOf, type PairToggleMode } from '@shared/secondaryNav';
+import { loadNavbarPreference } from '@/lib/studentHubApi';
 import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
 import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
@@ -27,6 +28,7 @@ import { Skeleton } from '@/components/shared';
 const loadTimetableTab = () => import('@/components/schedule/TimetableTab');
 const loadPapersPage = () => import('@/components/papers/PapersPage');
 const loadNotesPage = () => import('@/components/notes/NotesPage');
+const loadFeedPage = () => import('@/components/feed/FeedPage');
 const loadTasksPage = () => import('@/components/tasks/TasksPage');
 const loadStudyPlansPage = () => import('@/components/study/StudyPlansPage');
 const loadPaperViewer = () => import('@/components/papers/PaperViewer');
@@ -40,6 +42,7 @@ const loadAttendancePage = () => import('@/components/attendance/AttendancePage'
 const TimetableTab = lazy(loadTimetableTab);
 const PapersPage = lazy(loadPapersPage);
 const NotesPage = lazy(loadNotesPage);
+const FeedPage = lazy(loadFeedPage);
 const TasksPage = lazy(loadTasksPage);
 const StudyPlansPage = lazy(loadStudyPlansPage);
 const PaperViewer = lazy(loadPaperViewer);
@@ -217,31 +220,32 @@ export default function StudentHub({
     // popping back to it leaves the previous tab on screen.
     bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
-    if (initialTab === 'Target') {
-      // Target reached directly (deep link) has no GPA entry
-      // below it: seed the pair GPA (base) under Target (upper),
-      // so back from Target lands on GPA, then Home.
-      navigate('/?tab=gpa', { state: { activeTab: 'Gpa', pairLevel: 0, seeded: true } });
-      navigate('/?tab=target', { state: { activeTab: 'Target', pairLevel: 1, seeded: true } });
-    } else if (initialTab === 'Notes') {
-      // Notes reached directly has no Papers entry below it: seed
-      // the pair Papers (base) under Notes (upper), and the Notes
-      // list under a course page, so back walks course -> list ->
-      // Papers -> Home and never exits the app.
-      navigate('/?tab=papers', { state: { activeTab: 'Papers', pairLevel: 0, seeded: true } });
-      const course = new URLSearchParams(location.search).get('course');
+    // Pair upper page reached directly has no base below it:
+    // seed the chosen default under it (Jim, 27 Dec 2026), so
+    // back walks upper -> default -> Home. Notes course seeds
+    // the Notes list between base and course too.
+    const navDefaults = loadNavbarPreference(user?.id).defaults;
+    const initialDest = destinationForTab(initialTab);
+    const initialPair = pairOf(initialDest);
+    const initialLevel = pairLevelFor(initialDest, navDefaults);
+    if (initialTab !== 'Today' && initialPair && initialLevel === 1) {
+      const baseTab = destinationMeta(navDefaults[initialPair.key]).action;
+      if (baseTab.kind === 'tab' && baseTab.tab !== 'Today') {
+        navigate(`/${tabSearch(baseTab.tab as StudentHubTab)}`, {
+          state: { activeTab: baseTab.tab, pairLevel: 0, seeded: true },
+        });
+      }
+      const course = initialTab === 'Notes'
+        ? new URLSearchParams(location.search).get('course') : null;
       if (course) {
         navigate('/?tab=notes', { state: { activeTab: 'Notes', pairLevel: 1, seeded: true } });
       }
-      navigate(`/${location.search || '?tab=notes'}`, {
-        state: { activeTab: 'Notes', pairLevel: 1, seeded: true },
+      navigate(`/${location.search || tabSearch(initialTab)}`, {
+        state: { activeTab: initialTab, pairLevel: 1, seeded: true },
       });
     } else if (initialTab !== 'Today') {
       navigate(`/${tabSearch(initialTab)}`, {
-        state: {
-          activeTab: initialTab, seeded: true,
-          pairLevel: initialTab === 'Gpa' || initialTab === 'Tasks' || initialTab === 'Papers' ? 0 : null,
-        },
+        state: { activeTab: initialTab, seeded: true, pairLevel: initialLevel },
       });
     }
     if (hasSubpage) {
@@ -257,7 +261,7 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Gpa' || pendingTab === 'Tasks' || pendingTab === 'Papers' ? 0 : null } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pairLevelFor(destinationForTab(pendingTab), loadNavbarPreference(user?.id).defaults) } });
       setActiveTab(pendingTab);
       return;
     }
@@ -322,8 +326,8 @@ export default function StudentHub({
         seeded: true,
         // Plans/Target pushed by the toggle are the pair upper
         // level; Tasks/GPA are the base. Other tabs: no level.
-        pairLevel: (tab === 'Plans' || tab === 'Target' || tab === 'Notes') && pairMode === 'push' ? 1
-          : tab === 'Tasks' || tab === 'Gpa' || tab === 'Papers' ? 0 : null,
+        pairLevel: pairMode === 'push' ? 1
+          : pairLevelFor(destinationForTab(tab), loadNavbarPreference(user?.id).defaults),
       },
     });
   };
@@ -384,6 +388,7 @@ export default function StudentHub({
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(() => loadRecentPapers(user?.id ?? null));
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
+  const [feedPostSignal, setFeedPostSignal] = useState(0);
   const [crSections, setCrSections] = useState<CrSection[]>([]);
   const [crApplication, setCrApplication] = useState<CrApplication | null>(null);
   const [openProgramPickerSignal, setOpenProgramPickerSignal] = useState(0);
@@ -806,10 +811,20 @@ export default function StudentHub({
         })
         .catch(() => { /* cached papers list stays */ });
     };
-    refresh();
+    // Home first, then BFS (Jim, 27 Dec 2026): cached papers
+    // show instantly; the network refresh waits for an idle
+    // slice instead of competing with Home's first paint.
+    let idleId = 0;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(refresh, { timeout: 3000 });
+    } else {
+      idleId = window.setTimeout(refresh, 800);
+    }
     window.addEventListener('online', refresh);
     return () => {
       cancelled = true;
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+      window.clearTimeout(idleId);
       window.removeEventListener('online', refresh);
     };
   }, [myCourseCodesKey]);
@@ -869,13 +884,34 @@ export default function StudentHub({
   // navbar order (PaperViewer last: only reached from Papers): first
   // paint stays light, later taps (and offline revisits) hit a
   // cached chunk. Shared queue with App — see idlePrefetch.
+  const feedWarmKey = `${user?.id ?? 'guest'}:${visibleSchedule.courses.map((c) => c.code.toUpperCase()).join(',')}`;
+  const feedWarmedRef = useRef('');
   useEffect(() => {
-    prefetchOnIdle([
-      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage], [2, loadNotesPage],
-      [3, loadDashboard], [4, loadStudyPlansPage], [5, loadYouTab],
-      [6, loadTargetGpaPage], [7, loadAttendancePage], [8, loadPaperViewer],
-    ]);
-  }, []);
+    if (!visibleSchedule.courses.length || feedWarmedRef.current === feedWarmKey) return;
+    feedWarmedRef.current = feedWarmKey;
+    let cancelled = false;
+    // BFS from Home, after feed thumbnails (Jim, 27 Dec 2026):
+    // Home first, then feed
+    // thumbnails, then BFS — level 1 navbar tabs, level 2 their
+    // toggles, level 3 deep pages, one per idle slice. The BFS
+    // queue starts only after the thumbnail warm finishes (or its
+    // cap), so chunks never compete with thumbnail downloads.
+    void (async () => {
+      try {
+        const { warmFeedThumbs } = await import('@/lib/feedThumbWarm');
+        await warmFeedThumbs(
+          visibleSchedule.courses.map((c) => c.code.toUpperCase()), user?.id ?? null);
+      } catch { /* warm is best-effort; BFS still runs */ }
+      if (cancelled) return;
+      prefetchOnIdle([
+        [1, loadTimetableTab], [1, loadTasksPage], [1, loadPapersPage], [1, loadDashboard],
+        [2, loadFeedPage], [2, loadNotesPage], [2, loadStudyPlansPage], [2, loadTargetGpaPage],
+        [3, loadYouTab], [3, loadAttendancePage], [3, loadPaperViewer],
+      ]);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedWarmKey]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
     const ownerId = user?.id ?? null;
@@ -1462,14 +1498,14 @@ export default function StudentHub({
   };
   if (invalidRoute) return <ErrorPage kind="404" />;
   return (
-    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${activeTab === 'Gpa' || activeTab === 'Target' || activeTab === 'Attendance' || activeTab === 'Notes' ? 'desktop-wide' : ''} ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${activeTab === 'Gpa' || activeTab === 'Target' || activeTab === 'Attendance' || activeTab === 'Notes' ? 'desktop-wide' : ''} ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' || activeTab === 'Feed' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
       <Suspense fallback={<Skeleton rows={4} card />}>
       {/* Top-right trio lives on Home only (TodayTab header); other
           pages keep their original headers (Jim, 20 Dec 2026). */}
-      {activeTab === 'Today' && (
+      {(activeTab === 'Today' || activeTab === 'Feed') && (
         <TodayTab
           greeting={greeting}
           name={user?.name}
@@ -1520,6 +1556,18 @@ export default function StudentHub({
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
           upcomingMakeup={upcomingMakeup}
+          feedMode={activeTab === 'Feed'}
+          canPost={isOwner}
+          onPost={() => setFeedPostSignal((n) => n + 1)}
+          feedContent={activeTab === 'Feed' ? (
+            <FeedPage
+              myCourses={visibleSchedule.courses}
+              isOwner={isOwner}
+              userId={user?.id ?? null}
+              userName={user?.name ?? null}
+              postSignal={feedPostSignal}
+            />
+          ) : undefined}
         />
       )}
       {activeTab === 'Timetable' && (
@@ -1576,6 +1624,7 @@ export default function StudentHub({
           myCourses={visibleSchedule.courses}
           isOwner={isOwner}
           userId={user?.id ?? null}
+          userName={user?.name ?? null}
         />
       )}
       {activeTab === 'Tasks' && (

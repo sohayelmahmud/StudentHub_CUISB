@@ -5,6 +5,7 @@ import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 import { canonSection } from '../../shared/crSections.ts';
+import { matchTeachers } from '../../shared/teacherMatch.ts';
 import { ensureCrTables } from '../cr.ts';
 import {
     parseProgramSectionsCache,
@@ -778,6 +779,56 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                     compareShortDays(a.day_of_week, b.day_of_week) ||
                     a.start_time.localeCompare(b.start_time),
             );
+
+    // Teacher email from the teachers table (Jim, 27 Dec 2026):
+    // timetable name matched normalizing prefix/suffix/spelling;
+    // ambiguous matches get no email rather than a guess.
+    const slotTeacherNames = [...new Set(slots.map((slot) => slot.teacher_name).filter(Boolean))];
+    if (slotTeacherNames.length) {
+        const teacherRows = await c.env.gpa_db
+            .prepare('SELECT id, name, email, office_room FROM teachers')
+            .all<{ id: number; name: string; email: string | null; office_room: string | null }>()
+            .catch(() => ({ results: [] as Array<{ id: number; name: string; email: string | null; office_room: string | null }> }));
+        const byName = new Map<string, { email: string | null; office: string | null }>();
+        for (const name of slotTeacherNames) {
+            const matches = matchTeachers(name, teacherRows.results ?? []);
+            byName.set(name, matches.length === 1
+                ? { email: matches[0].email ?? null, office: matches[0].office_room ?? null }
+                : { email: null, office: null });
+        }
+        for (const slot of slots as Array<Record<string, unknown>>) {
+            const info = byName.get(String(slot.teacher_name ?? ''));
+            slot.teacher_email = info?.email ?? null;
+            slot.teacher_office = info?.office ?? null;
+        }
+        // Hybrid slots carry teacher_name "HYBRID" (Jim, 27 Dec 2026):
+        // Teacher info still shows the teacher — the one teacher linked
+        // to that course in the link table, only when exactly one.
+        const hybridCodes = [...new Set(slots
+            .filter((slot) => String(slot.teacher_name ?? '').trim().toUpperCase() === 'HYBRID')
+            .map((slot) => String(slot.course_code).toUpperCase()))];
+        if (hybridCodes.length) {
+            const links = await c.env.gpa_db
+                .prepare(`SELECT tc.course_code, t.name, t.email, t.office_room
+                          FROM teacher_courses tc JOIN teachers t ON t.id = tc.teacher_id
+                          WHERE UPPER(tc.course_code) IN (${hybridCodes.map(() => '?').join(',')})`)
+                .bind(...hybridCodes)
+                .all<{ course_code: string; name: string; email: string | null; office_room: string | null }>()
+                .catch(() => ({ results: [] as Array<{ course_code: string; name: string; email: string | null; office_room: string | null }> }));
+            const byCourse = new Map<string, typeof links.results>();
+            for (const row of links.results ?? []) {
+                const code = row.course_code.toUpperCase();
+                byCourse.set(code, [...(byCourse.get(code) ?? []), row]);
+            }
+            for (const slot of slots as Array<Record<string, unknown>>) {
+                if (String(slot.teacher_name ?? '').trim().toUpperCase() !== 'HYBRID') continue;
+                const rows = byCourse.get(String(slot.course_code).toUpperCase()) ?? [];
+                slot.hybrid_teacher = rows.length === 1
+                    ? { name: rows[0].name, email: rows[0].email, office: rows[0].office_room }
+                    : null;
+            }
+        }
+    }
 
     // Makeup classes for this section, merged into the schedule so
     // Home/Timetable need no extra request. Server keeps a 1-day

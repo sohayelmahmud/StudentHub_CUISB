@@ -16,20 +16,23 @@ function examDaysLabel(iso: string): string {
   return `in ${days} days`;
 }
 
-export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void }) {
+export default function ExamCard({ exams, nextExamPapers, onOpenPapers, restOnly = false }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void; restOnly?: boolean }) {
   const [showAllExams, setShowAllExams] = useState(false);
   const todayIso = pktToday();
   const upcoming = exams.filter((exam) => exam.date >= todayIso);
   const nextExam = upcoming[0];
   if (!nextExam) return null;
+  // Hero already shows the next exam: golden card = the rest.
+  const shown = restOnly ? upcoming.slice(1) : upcoming;
+  if (restOnly && shown.length === 0) return null;
   return (
     <Card compact dense className="exam-surface mt-2 border">
     <div className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#172235]">
         <Icon name="calendar" className="h-4 w-4" />
-        Next exam · {examDaysLabel(nextExam.date)}
+        {restOnly ? 'Rest of the exams' : `Next exam · ${examDaysLabel(nextExam.date)}`}
       </h2>
-      {upcoming.length > 1 && (
+      {!restOnly && upcoming.length > 1 && (
         <button
           type="button"
           onClick={() => setShowAllExams((prev) => !prev)}
@@ -40,7 +43,7 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
       )}
     </div>
     <div className="mt-2 space-y-2">
-      {(showAllExams ? upcoming : [nextExam]).map((exam) => {
+      {(restOnly ? shown : showAllExams ? upcoming : [nextExam]).map((exam) => {
         const past = exam.date < todayIso;
         return (
           <div key={exam.courseCode} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
@@ -70,7 +73,7 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
         );
       })}
     </div>
-    {nextExamPapers && nextExamPapers.papers > 0 && onOpenPapers && (
+    {!restOnly && nextExamPapers && nextExamPapers.papers > 0 && onOpenPapers && (
       <button type="button" onClick={onOpenPapers} className="papers-subcard mt-2 flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center papers-subcard-tile rounded-[10px]"><Icon name="book" className="h-5 w-5" /></span>
         <span className="min-w-0 flex-1">

@@ -109,6 +109,21 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
         };
     }));
 
+    const byTypeRows = await db.prepare(
+        `SELECT kind AS type, COUNT(*) AS total,
+                SUM(CASE WHEN is_cached=1 THEN 1 ELSE 0 END) AS cached,
+                COALESCE(SUM(CASE WHEN is_cached=1 THEN size_bytes ELSE 0 END),0) AS cached_bytes
+         FROM course_materials WHERE storage_key IS NOT NULL GROUP BY kind
+         UNION ALL
+         SELECT 'papers', COUNT(*),
+                SUM(CASE WHEN is_cached=1 THEN 1 ELSE 0 END),
+                COALESCE(SUM(CASE WHEN is_cached=1 THEN size_bytes ELSE 0 END),0)
+         FROM papers WHERE storage_provider='b2' AND storage_key IS NOT NULL`,
+    ).all<any>().catch(() => ({ results: [] as any[] }));
+    const byType = ['slides','notes','resources','papers'].map((type) => {
+        const r = (byTypeRows.results ?? []).find((x:any)=>x.type===type);
+        return { type, total:Number(r?.total??0), cached:Number(r?.cached??0), cachedBytes:Number(r?.cached_bytes??0) };
+    });
     const failed = await db.prepare(
         `SELECT id, course_id, title, conversion_error, updated_at
          FROM course_materials WHERE conversion_status = 'failed'
@@ -140,6 +155,7 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
                 cachedBytes: Number(cached?.bytes ?? 0),
                 budgetMb: settings.cacheBudgetMb,
                 legacyPapers: { count: Number(papers?.kvn ?? 0), bytes: Number(papers?.kvbytes ?? 0) },
+                byType,
             },
             db: { bytes: dbSize?.bytes != null ? Number(dbSize.bytes) : null },
         },
@@ -189,6 +205,62 @@ ownerRoutes.post('/api/owner/conversions/:id/retry', async (c) => {
     const work = runConversion(c.env, id);
     try { c.executionCtx.waitUntil(work); } catch { void work; }
     return c.json({ ok: true });
+});
+
+
+// POST /api/owner/cache-type {type, action} — owner KV control
+// per type (Jim, 27 Dec 2026): delete that type's KV cache copies
+// (B2 originals untouched; legacy KV-original papers are never
+// selected, only is_cached copies), or pre-warm that type into KV
+// now. Small batch per call; the page loops with progress.
+ownerRoutes.post('/api/owner/cache-type', async (c) => {
+    if (!isOwner(c)) return forbidden(c);
+    if (!c.env.PAPERS) return c.json({ error: 'KV storage not configured' }, 503);
+    const body = await c.req.json().catch(() => null);
+    const type = body?.type; const action = body?.action;
+    if (!['slides','notes','resources','papers'].includes(type)
+        || !['delete','warm'].includes(action)) {
+        return c.json({ error: 'Invalid type or action.' }, 400);
+    }
+    const db = c.env.gpa_db;
+    const isPaper = type === 'papers';
+    const table = isPaper ? 'papers' : 'course_materials';
+    const scope = isPaper
+        ? "storage_provider='b2' AND storage_key IS NOT NULL"
+        : `kind='${type}' AND storage_key IS NOT NULL`;
+    if (action === 'delete') {
+        const rows = await db.prepare(
+            `SELECT id FROM ${table} WHERE ${scope} AND is_cached=1 ORDER BY id LIMIT 20`,
+        ).all<any>().catch(() => ({ results: [] as any[] }));
+        let done = 0;
+        for (const row of rows.results ?? []) {
+            await c.env.PAPERS.delete(`${isPaper ? 'paper' : 'material'}:${row.id}`).catch(() => undefined);
+            await db.prepare(`UPDATE ${table} SET is_cached=0 WHERE id=?`).bind(row.id).run().catch(() => undefined);
+            done += 1;
+        }
+        const left = await db.prepare(
+            `SELECT COUNT(*) AS n FROM ${table} WHERE ${scope} AND is_cached=1`,
+        ).first<any>().catch(() => null);
+        return c.json({ done, remaining: Number(left?.n ?? 0) });
+    }
+    const config = storageConfig(c.env);
+    if (!config) return c.json({ error: 'B2 storage not configured' }, 503);
+    const settings = await loadStorageSettings(db);
+    const rows = await db.prepare(
+        `SELECT id, storage_key FROM ${table} WHERE ${scope} AND is_cached=0 ORDER BY id LIMIT 5`,
+    ).all<any>().catch(() => ({ results: [] as any[] }));
+    let done = 0;
+    for (const row of rows.results ?? []) {
+        const res = await getObject(config, row.storage_key).catch(() => null);
+        if (res?.ok) {
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            if (await writeCacheCopy(c.env, isPaper ? 'paper' : 'material', row.id, bytes, settings)) done += 1;
+        }
+    }
+    const left = await db.prepare(
+        `SELECT COUNT(*) AS n FROM ${table} WHERE ${scope} AND is_cached=0`,
+    ).first<any>().catch(() => null);
+    return c.json({ done, remaining: Number(left?.n ?? 0) });
 });
 
 // POST /api/owner/migrate-old-papers — copy old KV papers to B2,
