@@ -115,7 +115,8 @@ test('thumbnails background-generated, local cache max 50, never SW-cache full P
   assert.match(thumbs, /loading\.destroy\(\)/);
   assert.match(thumbs, /ACCOUNT_CHANGE_EVENT, \(\) => memory\.clear\(\)/);
   const papers = read('src/web/components/papers/PapersPage.tsx');
-  assert.match(papers, /prefetchDocThumbs/);
+  assert.doesNotMatch(papers, /prefetchDocThumbs|useDocThumb/);
+  assert.match(papers, /new IntersectionObserver/);
   assert.doesNotMatch(papers, /formatSize/);
 });
 

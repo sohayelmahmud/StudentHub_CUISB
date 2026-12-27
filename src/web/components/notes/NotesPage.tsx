@@ -574,7 +574,20 @@ export default function NotesPage({
       )}
 
       {view === 'courses' && (
-        <section className="mb-4">
+        <section className="mb-4 pb-16">
+          {/* Mirror of the feed Courses pill, left side (Jim,
+              27 Dec 2026): back to the feed. */}
+          {!openMaterial && !postOpen && (
+          <button type="button" onClick={() => navigate('/?tab=notes', {
+            state: { activeTab: 'Notes', pairLevel: 1, seeded: true },
+          })}
+            className="fixed left-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#26334d] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
+            style={{ minHeight: 0, bottom: navHidden
+              ? 'calc(env(safe-area-inset-bottom) + 20px)'
+              : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
+            <Icon name="chevron-left" className="h-4 w-4" /> Feed
+          </button>
+          )}
           <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2">
               <button type="button" aria-label="Back to feed" onClick={() => navigate(-1)}

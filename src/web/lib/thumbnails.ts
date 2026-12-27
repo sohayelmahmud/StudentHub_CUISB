@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ACCOUNT_CHANGE_EVENT } from './activeAccount';
 
-// Document thumbnails (Jim, 27 Dec 2026): generated on the phone
-// in the background (own courses only), kept in a local IndexedDB
+// Feed document thumbnails (Jim, 27 Dec 2026): generated on the
+// phone in the background (own courses only, feed only; Papers
+// keeps its original expanded-course thumbnail logic), kept in a local IndexedDB
 // cache of at most 50 (oldest evicted, ~20-40 KB each), shown
 // instantly from cache next time. No KV/B2 thumbnails. The same
 // render also yields the page count shown instead of file size.
@@ -95,10 +96,6 @@ export function loadDocThumb(key: string, url: string): Promise<DocThumb | null>
   })();
   inflight.set(key, task);
   return task;
-}
-/** Background prefetch (own courses only, caller decides). */
-export function prefetchDocThumbs(items: Array<{ key: string; url: string }>) {
-  for (const item of items.slice(0, MAX)) void loadDocThumb(item.key, item.url);
 }
 export function useDocThumb(key: string, url: string | null, enabled: boolean): DocThumb | null {
   const [thumb, setThumb] = useState<DocThumb | null>(() => memory.get(key) ?? null);

@@ -6,9 +6,8 @@ import {
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
 import ExpandableSearch from '../shared/ExpandableSearch';
-import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, rememberPageCount, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
-import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
-import { prefetchDocThumbs, useDocThumb } from '@/lib/thumbnails';
+import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { searchNotesCourses } from '@shared/materials';
@@ -42,35 +41,123 @@ function presentTypes(papers: StudentHubPaper[]): string[] {
 const TYPE_BADGE: Record<string, string> = {
   Quiz: 'bg-emerald-100 text-emerald-800', Mid: 'bg-blue-100 text-blue-800', Final: 'bg-purple-100 text-purple-800',
 };
-// Thumbnails (Jim, 27 Dec 2026): visual unchanged, but load
-// logic is background generation for own courses only into the
-// shared local cache (max 50, oldest evicted). Other courses
-// keep the icon placeholder and never download for a thumbnail.
-function PaperThumb({ paper, mine, onPages }: {
-  paper: StudentHubPaper; mine?: boolean; onPages?: (id: number, pages: number) => void;
-}) {
-  const thumb = useDocThumb(`paper:${paper.id}`,
-    `/api/studenthub/papers/${paper.id}/file`, Boolean(mine));
-  useEffect(() => { if (thumb) onPages?.(paper.id, thumb.pages); }, [thumb, paper.id, onPages]);
+// Thumbnails are capped three ways so scrolling a long papers list
+// cannot download/render everything at once on a phone: at most 2
+// renders in flight, at most 60 JPEGs kept (oldest evicted), and the
+// fetch is no-store so the service worker does not permanently cache
+// a full PDF just because its thumbnail scrolled past. Only opening
+// a paper caches the file (bounded, cleared on logout/account change).
+const THUMB_CACHE_MAX = 60;
+const THUMB_CONCURRENCY = 2;
+const thumbCache = new Map<number, string>();
+const thumbInflight = new Map<number, Promise<string | null>>();
+let thumbActive = 0;
+const thumbWaiters: Array<() => void> = [];
+if (typeof window !== 'undefined') {
+  window.addEventListener(ACCOUNT_CHANGE_EVENT, () => thumbCache.clear());
+}
+
+function cacheThumb(id: number, url: string) {
+  thumbCache.delete(id);
+  thumbCache.set(id, url);
+  while (thumbCache.size > THUMB_CACHE_MAX) {
+    const oldest = thumbCache.keys().next().value;
+    if (oldest === undefined) break;
+    thumbCache.delete(oldest);
+  }
+}
+
+async function thumbSlot(): Promise<() => void> {
+  if (thumbActive < THUMB_CONCURRENCY) {
+    thumbActive += 1;
+  } else {
+    // Slot is handed over on release, so the count stays the same.
+    await new Promise<void>((resolve) => thumbWaiters.push(resolve));
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const next = thumbWaiters.shift();
+    if (next) next();
+    else thumbActive -= 1;
+  };
+}
+
+function loadThumb(id: number): Promise<string | null> {
+  const cached = thumbCache.get(id);
+  if (cached) return Promise.resolve(cached);
+  const existing = thumbInflight.get(id);
+  if (existing) return existing;
+  const task = (async (): Promise<string | null> => {
+    const release = await thumbSlot();
+    let loadingTask: { destroy: () => Promise<void> } | null = null;
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+      const response = await fetch(`/api/studenthub/papers/${id}/file`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const data = await response.arrayBuffer();
+      const task = pdfjs.getDocument({ data });
+      loadingTask = task;
+      const doc = await task.promise;
+      const page = await doc.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 236 / base.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvas, viewport }).promise;
+      page.cleanup();
+      const url = canvas.toDataURL('image/jpeg', 0.72);
+      cacheThumb(id, url);
+      return url;
+    } catch {
+      return null; // keep icon fallback
+    } finally {
+      if (loadingTask) void loadingTask.destroy().catch(() => undefined);
+      release();
+      thumbInflight.delete(id);
+    }
+  })();
+  thumbInflight.set(id, task);
+  return task;
+}
+
+function PaperThumb({ paper }: { paper: StudentHubPaper }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(thumbCache.get(paper.id) ?? null);
+  useEffect(() => {
+    if (src || !ref.current) return;
+    let cancelled = false;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) return;
+      io.disconnect();
+      void loadThumb(paper.id).then((url) => {
+        if (!cancelled && url) setSrc(url);
+      });
+    }, { rootMargin: '200px' });
+    io.observe(ref.current);
+    return () => { cancelled = true; io.disconnect(); };
+  }, [paper.id, src]);
   return (
-    <div className="flex h-[104px] w-full items-start justify-center overflow-hidden bg-white">
-      {thumb
-        ? <img src={thumb.src} alt="" className="w-full object-cover object-top" />
+    <div ref={ref} className="flex h-[104px] w-full items-start justify-center overflow-hidden bg-white">
+      {src
+        ? <img src={src} alt="" className="w-full object-cover object-top" />
         : <Icon name="book" className="mt-9 h-6 w-6 text-[#16336d]" />}
     </div>
   );
 }
 
-function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages, mine, onPages }: {
+function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages }: {
   paper: StudentHubPaper; onOpen: (p: StudentHubPaper) => void; showCourse?: boolean;
   bookmarked: boolean; onBookmark?: (p: StudentHubPaper) => void; pages?: number;
-  mine?: boolean; onPages?: (id: number, pages: number) => void;
 }) {
   const type = normalizeType(paper.type);
   return (
     <div className="relative w-full min-w-[104px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
       <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
-        <PaperThumb paper={paper} mine={mine} onPages={onPages} />
+        <PaperThumb paper={paper} />
         <span className="block px-2 py-1.5">
           <span className="flex items-center justify-between gap-1">
             <span className="min-w-0 break-words text-[13px] font-bold leading-snug text-[#172235]">
@@ -94,27 +181,24 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages,
   );
 }
 
-function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCounts, grid, myCodes, onPages }: {
+function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCounts, grid }: {
   papers: StudentHubPaper[]; onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void; showCourse?: boolean;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>; grid?: boolean;
-  myCodes?: string[]; onPages?: (id: number, pages: number) => void;
 }) {
   return (
     <div className={grid ? 'grid grid-cols-3 gap-2 pb-1' : '-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}>
       {papers.map((paper) => (
         <PaperSquare key={paper.id} paper={paper} onOpen={(p) => onOpen(p, papers)} showCourse={showCourse}
-          bookmarked={bookmarks.includes(paper.id)} onBookmark={onBookmark} pages={pageCounts[paper.id]}
-          mine={myCodes?.includes(paper.courseCode.toUpperCase())} onPages={onPages} />
+          bookmarked={bookmarks.includes(paper.id)} onBookmark={onBookmark} pages={pageCounts[paper.id]} />
       ))}
     </div>
   );
 }
 
-function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts, myCodes, onPages }: {
+function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: {
   papers: StudentHubPaper[];
   onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>;
-  myCodes?: string[]; onPages?: (id: number, pages: number) => void;
 }) {
   const available = presentTypes(papers);
   const [active, setActive] = useState<string>(available[0] ?? 'Final');
@@ -134,7 +218,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts, my
           );
         })}
       </div>)}
-      <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} myCodes={myCodes} onPages={onPages} />
+      <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
 }
@@ -153,8 +237,6 @@ function CourseCard({
   onUploadClick,
   knownCount,
   mine,
-  myCodes,
-  onPages,
 }: {
   code: string;
   name?: string;
@@ -164,7 +246,6 @@ function CourseCard({
   onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void;
   pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void; knownCount?: number; mine?: boolean;
-  myCodes?: string[]; onPages?: (id: number, pages: number) => void;
 }) {
   // Other-course cards know their count from the catalogue response
   // before their papers are fetched; show it instead of no count.
@@ -204,7 +285,7 @@ function CourseCard({
               )}
             </div>
           ) : (
-            <SegmentedPapers papers={papers} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} myCodes={myCodes} onPages={onPages} />
+            <SegmentedPapers papers={papers} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
           )}
         </div>
       )}
@@ -318,18 +399,7 @@ export default function PapersPage({
       window.removeEventListener('online', syncBookmarks);
     };
   }, [canBookmark, scope]);
-  const [pageCounts, setPageCounts] = useState<Record<number, number>>(() => loadPageCounts(scope));
-  const onPages = useRef((id: number, pages: number) => {
-    setPageCounts((prev) => (prev[id] === pages ? prev : { ...prev, [id]: pages }));
-    rememberPageCount(id, pages, scope);
-  }).current;
-  // Background-generate own-course paper thumbnails (max 50
-  // cached) while the app is open; visual unchanged.
-  useEffect(() => {
-    prefetchDocThumbs(papers.map((paper) => ({
-      key: `paper:${paper.id}`, url: `/api/studenthub/papers/${paper.id}/file`,
-    })));
-  }, [papers]);
+  const [pageCounts] = useState<Record<number, number>>(() => loadPageCounts(scope));
   const [toast, setToast] = useState('');
   const handleBookmark = (paper: StudentHubPaper) => {
     const on = applyBookmarkToggle(paper.id, canBookmark ? scope : null, bookmarks.includes(paper.id));
@@ -404,7 +474,6 @@ export default function PapersPage({
       onToggle={() => toggle(code)}
       onOpen={onOpenPaper}
       bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
-      myCodes={myCodes} onPages={onPages}
       isAdmin={isAdmin} onUploadClick={openPicker}
     />
   );
@@ -453,7 +522,7 @@ export default function PapersPage({
         <section className="mb-4">
           <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${savedPapers.length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
           {(view === 'saved' ? savedPapers : recent).length ? (
-            <PaperRow grid papers={view === 'saved' ? savedPapers : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} myCodes={myCodes} onPages={onPages} />
+            <PaperRow grid papers={view === 'saved' ? savedPapers : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
           ) : (
             <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the bookmark on a paper.</p>
           )}

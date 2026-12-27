@@ -282,8 +282,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       <div className="flex items-start justify-between">
         <h1 className="text-2xl font-bold text-[#172235]">Study Plans</h1>
         <button type="button" aria-label="Plan settings" onClick={() => { setSettingsPanel(null); setSettingsOpen(true); }}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
-          <Icon name="grip" className="h-5 w-5" />
+          className="flex h-9 w-9 items-center justify-center text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
+          <Icon name="grip" className="h-[21px] w-[21px]" strokeWidth={2.2} />
         </button>
       </div>
       {settingsOpen && (
