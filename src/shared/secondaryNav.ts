@@ -86,8 +86,8 @@ export function secondaryForDestination(current: NavDestination): SecondaryNav {
     // Unpaired pages: Calendar toggles to Timer, Settings/You
     // return to Home (the fixed Home default).
     case 'calendar': return destinationMeta('timer');
-    case 'settings': return destinationMeta('home');
-    case 'you': return destinationMeta('home');
+    case 'settings': return destinationMeta('you');
+    case 'you': return destinationMeta('settings');
   }
 }
 

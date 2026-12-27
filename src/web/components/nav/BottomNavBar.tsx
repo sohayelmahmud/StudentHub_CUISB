@@ -88,6 +88,7 @@ export default function BottomNavBar({
     ? location.state as Record<string, unknown>
     : {};
   const go = (destination: NavDestination, viaToggle = false) => {
+    if (destination === 'settings') { navigate('/?tab=you', { state: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true } }); return; }
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
     const pairMode = viaToggle
@@ -104,7 +105,7 @@ export default function BottomNavBar({
       const notesDepth = current === 'notes'
         ? (typeof routeState.notesDepth === 'number' ? routeState.notesDepth
           : notesCourseOpen ? 2
-          : new URLSearchParams(location.search).get('view') === 'courses' ? 2 : 1)
+          : 1)
         : 0;
       navigate(typeof routeState.planDetail === 'string' ? -2
         : notesDepth > 0 ? -notesDepth : -1);

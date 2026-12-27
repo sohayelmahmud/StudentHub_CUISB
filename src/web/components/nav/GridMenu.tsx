@@ -211,7 +211,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 type="button" className={row} aria-haspopup="menu"
                 onClick={() => setFeaturesOpen(true)}
               >
-                <Icon name="more" className="h-[22px] w-[22px] shrink-0 rotate-90" />
+                <Icon name="more" className="h-[22px] w-[22px] shrink-0" />
                 <span className="flex-1 whitespace-nowrap">More features</span>
               </button>
             </div>

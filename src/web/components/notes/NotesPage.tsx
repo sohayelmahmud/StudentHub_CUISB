@@ -296,7 +296,7 @@ export default function NotesPage({
 
   const openCourse = (code: string) => {
     navigate(`/?tab=notes&course=${encodeURIComponent(code)}`, {
-      state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 3 },
+      state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 2 },
     });
   };
 
@@ -456,7 +456,7 @@ export default function NotesPage({
     <main>
       <header className="mb-3">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-[27px] font-extrabold tracking-[-0.4px] text-[#16233f]">Notes</h1>
+          <h1 className="text-[27px] font-extrabold tracking-[-0.4px] text-[#172235]">Notes</h1>
           <div className="flex shrink-0 items-center gap-1">
             {canBookmark && (
               <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'feed' : 'saved')}
@@ -497,9 +497,10 @@ export default function NotesPage({
               (Jim, 27 Dec 2026). */}
           {!openMaterial && !postOpen && !sheetOpen && (
           <button type="button" onClick={() => navigate('/?tab=notes&view=courses', {
-            state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 2 },
+            replace: true,
+            state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 1 },
           })}
-            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#26334d] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
+            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#344054] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
             style={{ minHeight: 0, bottom: navHidden
               ? 'calc(env(safe-area-inset-bottom) + 20px)'
               : 'calc(env(safe-area-inset-bottom) + 96px)' }}>
@@ -580,7 +581,7 @@ export default function NotesPage({
             replace: true,
             state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 1 },
           })}
-            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#26334d] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
+            className="fixed right-[18px] z-40 flex items-center gap-1.5 rounded-full border border-[rgba(160,175,200,0.45)] bg-white/80 px-[15px] py-[9px] text-sm font-bold text-[#344054] shadow-[0_6px_20px_rgba(22,51,109,0.14)] backdrop-blur transition-[bottom] duration-300"
             style={{ minHeight: 0, bottom: navHidden
               ? 'calc(env(safe-area-inset-bottom) + 20px)'
               : 'calc(env(safe-area-inset-bottom) + 96px)' }}>

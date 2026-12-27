@@ -57,16 +57,16 @@ function AttachmentFoot({ material, small, stacked }: {
     : pages ? `${pages}p` : material.linkUrl ? 'Link' : null;
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className={`block font-bold leading-[1.3] text-[#16233f] ${small ? 'min-h-[25px] text-[10.5px] leading-[1.2]' : 'text-sm'}`}>
+      <span className={`block font-bold leading-[1.3] text-[#172235] ${small ? 'min-h-[25px] text-[10.5px] leading-[1.2]' : 'text-sm'}`}>
         {material.title}
       </span>
       {stacked ? (<>
         <span className="mt-auto block pt-1">
-        {label && <span className="block text-[11px] text-[#8a97ad]">{label}</span>}
-        {tail && <span className="block text-[11px] text-[#8a97ad]">{tail}</span>}
+        {label && <span className="block text-[11px] text-[#98a2b3]">{label}</span>}
+        {tail && <span className="block text-[11px] text-[#98a2b3]">{tail}</span>}
         </span>
       </>) : (
-        <span className={`mt-auto block pt-1 text-[#8a97ad] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+        <span className={`mt-auto block pt-1 text-[#98a2b3] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
           {[label, tail].filter(Boolean).join(' · ')}
         </span>
       )}
@@ -97,12 +97,12 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
   const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
   const detailed = post.attachments.filter((m) => m.details?.trim());
   const details = detailed.length > 0 && (
-    <div className="mt-2 border-l-2 border-[rgba(10,42,107,0.25)] py-0.5 pl-2.5 text-[12.5px] leading-[1.45] text-[#5b6b86]">
-      <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-[#8a97ad]">Details</span>
+    <div className="mt-2 border-l-2 border-[rgba(10,42,107,0.25)] py-0.5 pl-2.5 text-[12.5px] leading-[1.45] text-[#667085]">
+      <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-[#98a2b3]">Details</span>
       {post.attachments.length === 1
         ? <p>{detailed[0].details}</p>
         : detailed.map((m) => (
-          <p key={m.id}><span className="font-bold text-[#26334d]">{m.title}:</span> {m.details}</p>
+          <p key={m.id}><span className="font-bold text-[#344054]">{m.title}:</span> {m.details}</p>
         ))}
     </div>
   );
@@ -115,24 +115,24 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
           {name.slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15.5px] font-bold leading-normal text-[#16233f]">{name}</span>
-          <span className="block text-[12.5px] leading-normal text-[#7a879c]">{relativeTime(post.createdAt)}</span>
+          <span className="block truncate text-[15.5px] font-bold leading-normal text-[#172235]">{name}</span>
+          <span className="block text-[12.5px] leading-normal text-[#667085]">{relativeTime(post.createdAt)}</span>
         </span>
         {canManage && postId && (
           <span className="relative">
             <button type="button" aria-label="Post options" onClick={() => setMenuOpen((v) => !v)}
-              className="flex h-8 w-8 items-center justify-center text-[#5b6b86]" style={{ minHeight: 32, minWidth: 32 }}>
+              className="flex h-8 w-8 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
               <Icon name="more" className="h-5 w-5" />
             </button>
             {menuOpen && (
               <PopupMenu onClose={() => setMenuOpen(false)}>
-                <button type="button" className="block w-full px-3.5 py-2.5 text-left text-sm font-semibold text-[#26334d]"
+                <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#344054]"
                   style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setEditing(true); }}>
-                  Edit post
+                  <Icon name="pencil" className="h-[18px] w-[18px] shrink-0" /> Edit post
                 </button>
-                <button type="button" className="block w-full px-3.5 py-2.5 text-left text-sm font-semibold text-[#b42318]"
+                <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#b42318]"
                   style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setDeleting(true); }}>
-                  Delete
+                  <Icon name="trash" className="h-[18px] w-[18px] shrink-0" /> Delete
                 </button>
               </PopupMenu>
             )}
@@ -140,11 +140,11 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
         )}
       </div>
       {post.caption && (
-        <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#1c2a47]">{post.caption}</p>
+        <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#172235]">{post.caption}</p>
       )}
       {!post.caption && details}
-      <p className="mt-[5px] text-[12.5px] leading-normal text-[#7a879c]">
-        <span className="font-bold text-[#0a2a6b]">{courses.find((c) => c.code.toUpperCase() === post.courseCode.toUpperCase())?.name ?? post.courseCode}</span>
+      <p className="mt-[5px] text-[12.5px] leading-normal text-[#667085]">
+        <span className="font-bold text-[#16336d]">{courses.find((c) => c.code.toUpperCase() === post.courseCode.toUpperCase())?.name ?? post.courseCode}</span>
         {' · '}{kindLabel(post.kind)}
         {post.teacherName ? ` · ${post.teacherName}` : ''}
       </p>
@@ -184,7 +184,7 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
       )}
       {onBookmark && (
         <button type="button" onClick={onBookmark}
-          className={`mt-[7px] flex items-center gap-1.5 text-[13px] font-bold ${bookmarked ? 'text-[#0a2a6b]' : 'text-[#5b6b86]'}`}
+          className={`mt-[7px] flex items-center gap-1.5 text-[13px] font-bold ${bookmarked ? 'text-[#16336d]' : 'text-[#667085]'}`}
           style={{ minHeight: 0 }}>
           <Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2} />
           {bookmarked ? 'Saved' : 'Save'}
@@ -200,20 +200,20 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
       {deleting && postId && (
         <BottomSheet label="Delete post" onClose={() => setDeleting(false)}>
           <div className="p-4 pb-[calc(env(safe-area-inset-bottom)+88px)]">
-            <h3 className="text-base font-bold text-[#16233f]">Delete post?</h3>
-            <p className="mt-1 text-sm text-[#5b6b86]">Only the post, or the documents too?</p>
+            <h3 className="text-base font-bold text-[#172235]">Delete post?</h3>
+            <p className="mt-1 text-sm text-[#667085]">Only the post, or the documents too?</p>
             <div className="mt-4 space-y-2">
-              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#d0d5dd] px-3.5 py-3 text-left text-sm font-bold text-[#26334d]" style={{minHeight:0}}
+              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#d0d5dd] px-3.5 py-3 text-left text-sm font-bold text-[#344054]" style={{minHeight:0}}
                 onClick={async () => { setBusy(true); try { await deleteMaterialPost(postId, false); onDeletePost?.(false); } finally { setBusy(false); } }}>
                 Delete post only
-                <span className="block text-xs font-normal text-[#7a879c]">Documents stay in the course list</span>
+                <span className="block text-xs font-normal text-[#667085]">Documents stay in the course list</span>
               </button>
               <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#f3c6c0] px-3.5 py-3 text-left text-sm font-bold text-[#b42318]" style={{minHeight:0}}
                 onClick={async () => { setBusy(true); try { await deleteMaterialPost(postId, true); onDeletePost?.(true); } finally { setBusy(false); } }}>
                 Delete post and documents
-                <span className="block text-xs font-normal text-[#7a879c]">Documents are removed everywhere</span>
+                <span className="block text-xs font-normal text-[#667085]">Documents are removed everywhere</span>
               </button>
-              <button type="button" className="block w-full py-2 text-center text-sm font-bold text-[#5b6b86]" style={{minHeight:0}} onClick={() => setDeleting(false)}>Cancel</button>
+              <button type="button" className="block w-full py-2 text-center text-sm font-bold text-[#667085]" style={{minHeight:0}} onClick={() => setDeleting(false)}>Cancel</button>
             </div>
           </div>
         </BottomSheet>

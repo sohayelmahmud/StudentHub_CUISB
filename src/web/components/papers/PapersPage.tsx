@@ -526,7 +526,8 @@ export default function PapersPage({
 
       {view === 'courses' && (
         <section className="mb-4">
-          <div className="relative mb-1.5 flex items-center justify-end gap-3">
+          <div className="relative mb-1.5 flex items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
             <span className="flex items-center gap-2">
               {showAll && (
                 <ExpandableSearch open={courseSearchOpen} value={courseQuery}

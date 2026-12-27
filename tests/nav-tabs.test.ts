@@ -27,8 +27,8 @@ test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults',
   assert.equal(secondaryForDestination('target').destination, 'gpa');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
   assert.equal(secondaryForDestination('calendar').destination, 'timer');
-  assert.equal(secondaryForDestination('settings').destination, 'home');
-  assert.equal(secondaryForDestination('you').destination, 'home');
+  assert.equal(secondaryForDestination('settings').destination, 'you');
+  assert.equal(secondaryForDestination('you').destination, 'settings');
   assert.equal(destinationForTab('Gpa'), 'gpa');
   assert.equal(destinationForTab('Target'), 'target');
   assert.equal(destinationForTab('Attendance'), 'attendance');

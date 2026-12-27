@@ -244,7 +244,7 @@ export default function CourseMaterials({
         >
           <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
         </button>
-        <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#5b6b84]">Notes</p>
+        <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#667085]">Notes</p>
         <span className="relative ml-auto flex items-center gap-1">
           <ExpandableSearch open={searchOpen} value={query}
             onOpenChange={setSearchOpen} onChange={setQuery}
@@ -266,7 +266,7 @@ export default function CourseMaterials({
         </span>
       </div>
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
-      {subtitle && <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>}
+      {subtitle && <p className="mt-0.5 text-sm text-[#667085]">{subtitle}</p>}
 
       <div className="relative mb-3 mt-3.5 flex items-stretch gap-2">
         <div
@@ -295,12 +295,12 @@ export default function CourseMaterials({
                 className={`relative z-10 min-w-0 flex-1 whitespace-nowrap rounded-full px-0.5 py-2.5 text-[14.5px] leading-none transition-colors duration-300 ${
                   selected
                     ? 'notes-seg-on font-bold text-[#172235]'
-                    : 'font-semibold text-[#5b6b84]'
+                    : 'font-semibold text-[#667085]'
                 }`}
                 style={{ minHeight: 0 }}
               >
                 {entry.label}
-                <span className="ml-[3px] text-xs font-bold text-[#8a97ab]">{counts[entry.kind]}</span>
+                <span className="ml-[3px] text-xs font-bold text-[#98a2b3]">{counts[entry.kind]}</span>
               </button>
             );
           })}
@@ -540,7 +540,7 @@ function MaterialSheet({
           </p>
         )}
         <div>
-          <label htmlFor="material-title" className="mb-1 block text-xs font-bold text-[#475467]">Title</label>
+          <label htmlFor="material-title" className="mb-1 block text-xs font-bold text-[#344054]">Title</label>
           <input
             id="material-title"
             data-autofocus
@@ -553,7 +553,7 @@ function MaterialSheet({
           <FieldError id="material-title-error" message={errors.title} />
         </div>
         <div>
-          <label htmlFor="material-details" className="mb-1 block text-xs font-bold text-[#475467]">
+          <label htmlFor="material-details" className="mb-1 block text-xs font-bold text-[#344054]">
             Details <span className="font-semibold text-[#98a2b3]">(optional)</span>
           </label>
           <textarea
@@ -566,7 +566,7 @@ function MaterialSheet({
           />
         </div>
         <div>
-          <label htmlFor="material-label" className="mb-1 block text-xs font-bold text-[#475467]">
+          <label htmlFor="material-label" className="mb-1 block text-xs font-bold text-[#344054]">
             Label <span className="font-semibold text-[#98a2b3]">(optional)</span>
           </label>
           <input
@@ -580,7 +580,7 @@ function MaterialSheet({
 
         {(!editing || effectiveKind === 'resources') && (
           <div>
-            <span className="mb-1 block text-xs font-bold text-[#475467]">
+            <span className="mb-1 block text-xs font-bold text-[#344054]">
               {editing ? 'PDF file (instead of the link)' : effectiveKind === 'resources' ? 'PDF file or link'
                 : effectiveKind === 'slides' ? 'PDF, PPT or PPTX file' : 'PDF file'}
             </span>
@@ -632,7 +632,7 @@ function MaterialSheet({
 
         {effectiveKind === 'resources' && (
           <div>
-            <label htmlFor="material-link" className="mb-1 block text-xs font-bold text-[#475467]">
+            <label htmlFor="material-link" className="mb-1 block text-xs font-bold text-[#344054]">
               Link <span className="font-semibold text-[#98a2b3]">(instead of a PDF)</span>
             </label>
             <input
