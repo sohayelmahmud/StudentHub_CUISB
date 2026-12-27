@@ -212,7 +212,7 @@ export default function PostForm({
           </span>
         </div>
 
-        <div className="mt-4 flex items-center gap-[22px] border-b border-[#e7e8e3] pb-[13px]">
+        <div className="mt-3 flex items-center gap-[22px] border-b border-[#e7e8e3] pb-2">
           <span className="relative flex min-w-0 flex-1 items-center">
             <select aria-label="Course" value={course} onChange={(e) => setCourse(e.target.value)} className={`${selectClass} w-full truncate`}>
               {courses.map((entry) => (
@@ -232,7 +232,7 @@ export default function PostForm({
         </div>
 
         <div ref={teacherBoxRef} className="border-b border-[#e7e8e3]">
-          <div className="flex items-center gap-[9px] py-[13px] text-[#16336d]">
+          <div className="flex items-center gap-[9px] py-2 text-[#16336d]">
             <Icon name="users" className="h-[19px] w-[19px] shrink-0" />
             <input value={teacherText} aria-label="Add teacher" placeholder="Add teacher"
               onFocus={() => setTeacherOpen(true)}
@@ -263,19 +263,19 @@ export default function PostForm({
         </div>
 
         <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
-          placeholder="Write a caption…" aria-label="Caption" rows={3}
-          className="post-input mt-[18px] w-full resize-none bg-transparent text-[19px] font-medium leading-[1.45] text-[#172235] placeholder:text-[#98a2b3]" />
+          placeholder="Write a caption…" aria-label="Caption" rows={2}
+          className="post-input mt-3 w-full resize-none bg-transparent text-[19px] font-medium leading-[1.3] text-[#172235] placeholder:text-[#98a2b3]" />
 
         {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
 
         {attachments.length > 0 && (
-          <p className="mb-0.5 mt-4 text-xs font-bold uppercase tracking-[0.06em] text-[#98a2b3]">
+          <p className="mb-0 mt-2 text-xs font-bold uppercase tracking-[0.06em] text-[#98a2b3]">
             {attachments.length} attachment{attachments.length === 1 ? '' : 's'}
           </p>
         )}
         <div>
           {attachments.map((attachment) => (
-            <div key={attachment.key} className="flex items-start gap-[13px] border-b border-[#e7e8e3] py-[13px]">
+            <div key={attachment.key} className="flex items-start gap-[13px] border-b border-[#e7e8e3] py-2">
               <span className={`flex h-16 w-[52px] shrink-0 items-center justify-center rounded-[9px] ${attachment.linkUrl && !attachment.file && !attachment.id ? 'border border-[#e7e8e3] text-[#16336d]' : 'bg-[#16336d] text-white'}`}>
                 <Icon name={attachment.linkUrl && !attachment.file && !attachment.id ? 'link' : 'pdf'} className="h-6 w-6" />
               </span>
@@ -285,16 +285,16 @@ export default function PostForm({
                   className="post-input w-full bg-transparent text-[15px] font-bold leading-[1.3] text-[#172235] placeholder:text-[#98a2b3]" />
                 <input value={attachment.label} aria-label="Attachment label" placeholder="Label"
                   onChange={(e) => update(attachment.key, { label: e.target.value })}
-                  className="post-input mt-[3px] w-full bg-transparent text-[12.5px] text-[#667085] placeholder:text-[#98a2b3]" />
+                  className="post-input mt-0.5 w-full bg-transparent text-[12.5px] text-[#667085] placeholder:text-[#98a2b3]" />
                 <input value={attachment.details} aria-label="Attachment details" placeholder="Details"
                   onChange={(e) => update(attachment.key, { details: e.target.value })}
-                  className="post-input mt-[3px] w-full bg-transparent text-[12.5px] text-[#98a2b3] placeholder:text-[#98a2b3]" />
+                  className="post-input mt-0.5 w-full bg-transparent text-[12.5px] text-[#98a2b3] placeholder:text-[#98a2b3]" />
                 {attachment.file
                   ? <span className="block text-[12.5px] text-[#667085]">{attachment.file.name} · {formatMaterialSize(attachment.file.size)}</span>
                   : attachment.id && !attachment.linkUrl ? null : (
                     <input value={attachment.linkUrl} aria-label="Link" placeholder="https://…"
                       onChange={(e) => update(attachment.key, { linkUrl: e.target.value })}
-                      className="post-input mt-[3px] w-full bg-transparent text-[12.5px] text-[#667085] placeholder:text-[#98a2b3]" />
+                      className="post-input mt-0.5 w-full bg-transparent text-[12.5px] text-[#667085] placeholder:text-[#98a2b3]" />
                   )}
               </span>
               <span className="flex shrink-0 gap-3.5 pt-[3px] text-[#98a2b3]">
