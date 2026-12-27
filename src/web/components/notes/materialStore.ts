@@ -303,6 +303,19 @@ export async function createMaterialPost(draft: {
   return data.post.id;
 }
 
+export async function updateMaterialPost(id: number, caption: string): Promise<void> {
+  const response = await fetch(`/api/material-posts/${id}`, {
+    method: 'PATCH', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ caption }),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not save post.'));
+}
+export async function deleteMaterialPost(id: number, documents: boolean): Promise<void> {
+  const response = await fetch(`/api/material-posts/${id}?documents=${documents ? 1 : 0}`,
+    { method: 'DELETE', credentials: 'include' });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not delete post.'));
+}
 export interface MaterialCourseCounts {
   code: string; name: string; total: number;
   counts: Record<MaterialKind, number>;

@@ -462,6 +462,55 @@ materialRoutes.post('/api/material-posts', async (c) => {
     return c.json({ post: { id: Number(result.meta.last_row_id), courseId, kind, caption, teacherId: teacherId || null, teacherName } }, 201);
 });
 
+// Edit post caption (Jim, 27 Dec 2026): 3-dot Edit post.
+materialRoutes.patch('/api/material-posts/:id', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    const caption = typeof body?.caption === 'string' ? body.caption.trim().slice(0, 1000) || null : null;
+    const res = await c.env.gpa_db.prepare('UPDATE material_posts SET caption = ? WHERE id = ?').bind(caption, id).run();
+    if (!res.meta.changes) return c.json({ error: 'Not found' }, 404);
+    return c.json({ ok: true, caption });
+});
+
+// Delete post: documents=0 keeps documents in course list
+// (post_id cleared), documents=1 removes them too (Jim).
+materialRoutes.delete('/api/material-posts/:id', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const post = await c.env.gpa_db.prepare('SELECT id FROM material_posts WHERE id = ?').bind(id).first();
+    if (!post) return c.json({ error: 'Not found' }, 404);
+    if (c.req.query('documents') === '1') {
+        const rows = await c.env.gpa_db.prepare('SELECT id FROM course_materials WHERE post_id = ?').bind(id).all<{id:number}>();
+        for (const row of rows.results ?? []) {
+            const existing = await findMaterial(c.env, row.id);
+            if (!existing) continue;
+            const keys = [...new Set([existing.storage_key, existing.pdf_key, existing.original_key].filter(Boolean))] as string[];
+            if (keys.length) {
+                const config = storageConfig(c.env);
+                if (!config) return c.json({ error: 'File storage not configured' }, 503);
+                try { for (const key of keys) await deleteObject(config, key); }
+                catch { return c.json({ error: 'Could not delete the file. Please retry.' }, 502); }
+            }
+            if (c.env.PAPERS) await c.env.PAPERS.delete(kvKey(row.id)).catch(() => undefined);
+            await c.env.gpa_db.batch([
+                c.env.gpa_db.prepare('DELETE FROM user_recent_files WHERE material_id = ?').bind(row.id),
+                c.env.gpa_db.prepare('DELETE FROM user_saved_materials WHERE material_id = ?').bind(row.id),
+                c.env.gpa_db.prepare('DELETE FROM conversion_attempts WHERE material_id = ?').bind(row.id),
+                c.env.gpa_db.prepare('DELETE FROM course_materials WHERE id = ?').bind(row.id),
+            ]);
+        }
+    } else {
+        await c.env.gpa_db.prepare('UPDATE course_materials SET post_id = NULL WHERE post_id = ?').bind(id).run();
+    }
+    await c.env.gpa_db.prepare('DELETE FROM material_posts WHERE id = ?').bind(id).run();
+    return c.json({ ok: true });
+});
+
 // ─── Create / edit / delete (owner only) ─────────────────────────
 
 // POST /api/materials (multipart: courseId, kind, title, label?, details?,

@@ -26,7 +26,7 @@ import {
   rememberRecentMaterial,
   saveCachedMaterials, saveMaterialSort, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
-  setSavedMaterial, updateMaterial, type MaterialCourseCounts,
+  setSavedMaterial, updateMaterial, updateMaterialPost, deleteMaterialPost, type MaterialCourseCounts,
 } from './materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -526,6 +526,13 @@ export default function NotesPage({
                       if (bookmarks.includes(m.id) === all) handleBookmark(m);
                     }
                   } : undefined}
+                  canManage={canManage}
+                  onEditPost={(caption) => setFeed((prev) => (prev ?? []).map((item) =>
+                    item.key === post.key ? { ...item, caption: caption || null } : item))}
+                  onDeletePost={(documents) => {
+                    setFeed((prev) => (prev ?? []).filter((item) => item.key !== post.key));
+                    if (documents) void fetchMaterialCounts().then(setCounts).catch(() => {});
+                  }}
                   onOpen={(material) => handleOpen(material, post.attachments)} />
               ))}
               <div ref={feedSentinelRef} aria-hidden className="h-2" />
@@ -688,15 +695,17 @@ function AttachmentFoot({ material, small, stacked }: {
     : material.conversionStatus === 'failed' ? 'Conversion failed'
     : pages ? `${pages}p` : material.linkUrl ? 'Link' : null;
   return (
-    <span className="block min-w-0">
+    <span className="flex min-w-0 flex-1 flex-col">
       <span className={`block font-bold leading-[1.3] text-[#16233f] ${small ? 'min-h-[25px] text-[10.5px] leading-[1.2]' : 'text-sm'}`}>
         {material.title}
       </span>
       {stacked ? (<>
-        {label && <span className="mt-0.5 block text-[11px] text-[#8a97ad]">{label}</span>}
-        {tail && <span className="mt-0.5 block text-[11px] text-[#8a97ad]">{tail}</span>}
+        <span className="mt-auto block pt-1">
+        {label && <span className="block text-[11px] text-[#8a97ad]">{label}</span>}
+        {tail && <span className="block text-[11px] text-[#8a97ad]">{tail}</span>}
+        </span>
       </>) : (
-        <span className={`mt-0.5 block text-[#8a97ad] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+        <span className={`mt-auto block pt-1 text-[#8a97ad] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
           {[label, tail].filter(Boolean).join(' · ')}
         </span>
       )}
@@ -707,12 +716,21 @@ function AttachmentFoot({ material, small, stacked }: {
 /** Feed post with thumbnails, mock 11-feed-thumbnails3 (Jim,
  *  27 Dec 2026): caption, details reference section, 1 = long
  *  row, 2 = side by side, 3+ = grid with smaller titles. */
-function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
+function FeedPost({ post, bookmarked, onBookmark, onOpen, canManage, onEditPost, onDeletePost }: {
   post: MaterialPost;
   bookmarked: boolean;
   onBookmark?: () => void;
   onOpen: (material: Material) => void;
+  canManage?: boolean;
+  onEditPost?: (caption: string) => void;
+  onDeletePost?: (documents: boolean) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [captionDraft, setCaptionDraft] = useState(post.caption ?? '');
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const postId = post.attachments[0]?.postId ?? null;
   const name = post.uploaderName ?? 'StudentHub';
   const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
   const detailed = post.attachments.filter((m) => m.details?.trim());
@@ -738,6 +756,26 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
           <span className="block truncate text-[15.5px] font-bold leading-normal text-[#16233f]">{name}</span>
           <span className="block text-[12.5px] leading-normal text-[#7a879c]">{relativeTime(post.createdAt)}</span>
         </span>
+        {canManage && postId && (
+          <span className="relative">
+            <button type="button" aria-label="Post options" onClick={() => setMenuOpen((v) => !v)}
+              className="flex h-8 w-8 items-center justify-center text-[#5b6b86]" style={{ minHeight: 32, minWidth: 32 }}>
+              <Icon name="more" className="h-5 w-5" />
+            </button>
+            {menuOpen && (
+              <span className="absolute right-0 top-9 z-20 block w-36 overflow-hidden rounded-xl border border-[rgba(160,175,200,0.4)] bg-white shadow-[0_10px_30px_rgba(22,51,109,0.16)]">
+                <button type="button" className="block w-full px-3.5 py-2.5 text-left text-sm font-semibold text-[#26334d]"
+                  style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setCaptionDraft(post.caption ?? ''); setEditing(true); }}>
+                  Edit post
+                </button>
+                <button type="button" className="block w-full px-3.5 py-2.5 text-left text-sm font-semibold text-[#b42318]"
+                  style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setDeleting(true); }}>
+                  Delete
+                </button>
+              </span>
+            )}
+          </span>
+        )}
       </div>
       {post.caption && (
         <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#1c2a47]">{post.caption}</p>
@@ -753,29 +791,29 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
         <button type="button" onClick={() => onOpen(post.attachments[0])}
           className={`${card} mt-2 flex w-full items-stretch`} style={{ minHeight: 0 }}>
           <AttachmentThumb material={post.attachments[0]} className="h-[104px] w-32 shrink-0" />
-          <span className="flex min-w-0 flex-1 flex-col justify-center px-3.5 py-2.5">
+          <span className="flex min-w-0 flex-1 px-3.5 py-2.5">
             <AttachmentFoot material={post.attachments[0]} stacked />
           </span>
         </button>
       ) : post.attachments.length === 2 ? (
-        <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className="mt-2 grid items-stretch grid-cols-2 gap-2">
           {post.attachments.map((material) => (
             <button key={material.id} type="button" onClick={() => onOpen(material)}
-              className={card} style={{ minHeight: 0 }}>
-              <AttachmentThumb material={material} className="h-[132px] w-full" />
-              <span className="block border-t border-[rgba(100,120,160,0.12)] px-2.5 pb-[9px] pt-2">
+              className={`${card} flex h-full flex-col`} style={{ minHeight: 0 }}>
+              <AttachmentThumb material={material} className="h-[132px] w-full shrink-0" />
+              <span className="flex flex-1 border-t border-[rgba(100,120,160,0.12)] px-2.5 pb-[9px] pt-2">
                 <AttachmentFoot material={material} />
               </span>
             </button>
           ))}
         </div>
       ) : (
-        <div className="mt-2 grid grid-cols-3 gap-2">
+        <div className="mt-2 grid items-stretch grid-cols-3 gap-2">
           {post.attachments.map((material) => (
             <button key={material.id} type="button" onClick={() => onOpen(material)}
-              className={`${card} rounded-[14px]`} style={{ minHeight: 0 }}>
-              <AttachmentThumb material={material} className="h-[86px] w-full" />
-              <span className="block border-t border-[rgba(100,120,160,0.12)] px-2 pb-[7px] pt-1.5">
+              className={`${card} flex h-full flex-col rounded-[14px]`} style={{ minHeight: 0 }}>
+              <AttachmentThumb material={material} className="h-[86px] w-full shrink-0" />
+              <span className="flex flex-1 border-t border-[rgba(100,120,160,0.12)] px-2 pb-[7px] pt-1.5">
                 <AttachmentFoot material={material} small />
               </span>
             </button>
@@ -789,6 +827,41 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
           <Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2} />
           {bookmarked ? 'Saved' : 'Save'}
         </button>
+      )}
+      {editing && postId && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-4 sm:items-center" role="dialog" aria-label="Edit post">
+          <div className="w-full max-w-md rounded-2xl bg-white p-4">
+            <h3 className="text-base font-bold text-[#16233f]">Edit post</h3>
+            <textarea value={captionDraft} onChange={(e) => setCaptionDraft(e.target.value)} rows={4}
+              placeholder="Caption" className="mt-3 w-full rounded-xl border border-[#d0d5dd] p-3 text-sm outline-none" />
+            <div className="mt-3 flex justify-end gap-4">
+              <button type="button" className="text-sm font-bold text-[#b42318]" style={{minHeight:0}} onClick={() => setEditing(false)}>Cancel</button>
+              <button type="button" disabled={busy} className="text-sm font-bold text-[#0a2a6b]" style={{minHeight:0}}
+                onClick={async () => { setBusy(true); try { await updateMaterialPost(postId, captionDraft.trim()); onEditPost?.(captionDraft.trim()); setEditing(false); } finally { setBusy(false); } }}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleting && postId && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-4 sm:items-center" role="dialog" aria-label="Delete post">
+          <div className="w-full max-w-md rounded-2xl bg-white p-4">
+            <h3 className="text-base font-bold text-[#16233f]">Delete post?</h3>
+            <p className="mt-1 text-sm text-[#5b6b86]">Only the post, or the documents too?</p>
+            <div className="mt-4 space-y-2">
+              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#d0d5dd] px-3.5 py-3 text-left text-sm font-bold text-[#26334d]" style={{minHeight:0}}
+                onClick={async () => { setBusy(true); try { await deleteMaterialPost(postId, false); onDeletePost?.(false); } finally { setBusy(false); } }}>
+                Delete post only
+                <span className="block text-xs font-normal text-[#7a879c]">Documents stay in the course list</span>
+              </button>
+              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#f3c6c0] px-3.5 py-3 text-left text-sm font-bold text-[#b42318]" style={{minHeight:0}}
+                onClick={async () => { setBusy(true); try { await deleteMaterialPost(postId, true); onDeletePost?.(true); } finally { setBusy(false); } }}>
+                Delete post and documents
+                <span className="block text-xs font-normal text-[#7a879c]">Documents are removed everywhere</span>
+              </button>
+              <button type="button" className="block w-full py-2 text-center text-sm font-bold text-[#5b6b86]" style={{minHeight:0}} onClick={() => setDeleting(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
       )}
     </article>
   );
