@@ -28,7 +28,7 @@ type Overview = {
   fetchedAt: string;
   storage: {
     b2: { actual: boolean; files: number; uniqueFiles: number; originals: { count: number; bytes: number }; pdfs: { count: number; bytes: number }; bytes: number; folders: Array<{ name: string; count: number; bytes: number }>; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
-    kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number } };
+    kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number }; byType?: Array<{ type: string; total: number; cached: number; cachedBytes: number }> };
     db: { bytes: number | null };
   };
   settings: { cacheMode: string; popularityThreshold: number; cacheBudgetMb: number; cacheTtlDays: number; maxUploadMb: number };
@@ -141,6 +141,28 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
       }
       await load();
     } catch (e: any) { setMigrating(e?.message ?? 'Migration failed.'); }
+  };
+
+  const [cacheTypeMsg, setCacheTypeMsg] = useState('');
+  const cacheType = async (type: string, action: 'delete' | 'warm') => {
+    if (action === 'delete' && !window.confirm(`Delete all ${type} copies from KV? B2 originals stay.`)) return;
+    setCacheTypeMsg(action === 'warm' ? `Warming ${type}…` : `Deleting ${type} from KV…`);
+    try {
+      for (;;) {
+        const res = await fetch('/api/owner/cache-type', {
+          method: 'POST', credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type, action }),
+        });
+        if (!res.ok) throw new Error('Failed. Try again.');
+        const body = await res.json() as { done: number; remaining: number };
+        if (body.remaining === 0) break;
+        if (body.done === 0) { setCacheTypeMsg(`${body.remaining} ${type} could not be done — tap again to retry.`); break; }
+        setCacheTypeMsg(`${action === 'warm' ? 'Warming' : 'Deleting'} ${type}… ${body.remaining} left`);
+      }
+      if (!cacheTypeMsg.includes('could not')) setCacheTypeMsg(action === 'warm' ? `${type} is in KV now.` : `${type} removed from KV.`);
+      await load();
+    } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
   };
 
   const load = useCallback(async () => {
@@ -434,6 +456,25 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                   className={`w-full rounded-full px-4 py-2 text-sm font-semibold text-white transition ${cacheDirty && !busy ? 'bg-[#16336d] hover:bg-[#102958]' : 'cursor-not-allowed bg-[#16336d] opacity-40'}`}>
                   {busy ? 'Saving…' : 'Save cache settings'}
                 </button>
+                <div className="border-t border-[#eef0ec] pt-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">KV by type</p>
+                  <div className="mt-2 grid gap-2">
+                    {(data.storage.kv.byType ?? []).map((row) => (
+                      <div key={row.type} className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold capitalize text-[#172235]">{row.type}</p>
+                          <p className="text-xs text-[#667085]">{row.cached} of {row.total} in KV · {fmtBytes(row.cachedBytes)}</p>
+                        </div>
+                        <button type="button" disabled={busy || row.cached >= row.total}
+                          onClick={() => void cacheType(row.type, 'warm')} className={pillBtn}>Warm KV</button>
+                        <button type="button" disabled={busy || row.cached === 0}
+                          onClick={() => void cacheType(row.type, 'delete')}
+                          className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">Delete KV</button>
+                      </div>
+                    ))}
+                  </div>
+                  {cacheTypeMsg && <p className="mt-2 text-xs font-semibold text-[#667085]">{cacheTypeMsg}</p>}
+                </div>
               </div>
             )}
           </Card>
