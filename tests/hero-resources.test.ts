@@ -41,13 +41,21 @@ test('hero resource card has a dedicated surface in every theme and mode', () =>
   assert.match(css, /html\[data-mode="dark"\] \.hero-resource-card/);
   assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.hero-resource-card/);
   assert.match(css, /\.hero-resource-tile \{/);
-  assert.match(read('public/sw.js'), /studenthub-shell-v138/);
+  assert.match(read('public/sw.js'), /studenthub-shell-v139/);
 });
 
-test('Home greeting and date are fixed justified, sizes unchanged', () => {
+test('Home greeting keeps natural spacing, date justified, header gaps, sizes unchanged', () => {
   const today = read('src/web/components/schedule/TodayTab.tsx');
   assert.match(today, /inline-flex max-w-full flex-col/);
-  assert.match(today, /flex w-full justify-between gap-1\.5 whitespace-nowrap text-xs/);
+  assert.match(today, /flex w-full gap-1 whitespace-nowrap text-xs/);
+  assert.doesNotMatch(today, /justify-between gap-1\.5 whitespace-nowrap text-xs/);
+  assert.match(today, /grid-cols-\[36px_1fr_36px_36px\] items-center gap-x-2/);
   assert.match(today, /flex w-full justify-between gap-1\.5 whitespace-nowrap text-\[24px\]/);
   assert.match(today, /today\.split\(' '\)/);
+});
+
+test('papers and notes cards always carry the chevron arrow, split included', () => {
+  const links = read('src/web/components/exams/ExamResourceLinks.tsx');
+  assert.match(links, /<Icon name="chevron"/);
+  assert.doesNotMatch(links, /!split &&/);
 });

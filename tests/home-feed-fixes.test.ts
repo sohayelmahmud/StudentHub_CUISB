@@ -48,6 +48,8 @@ test('exam gap counts full free days between exams', () => {
   assert.equal(examGapLabel('2027-01-05', '2027-01-05'), 'Same day');
   const card = read('src/web/components/exams/ExamCard.tsx');
   assert.match(card, /examGapLabel\(previousExam\.date, exam\.date\)/);
+  assert.match(card, /flex w-\[76px\] shrink-0 flex-col/);
+  assert.match(card, /mt-auto block pt-1 text-\[10px\]/);
   assert.match(card, /whitespace-nowrap/);
   assert.match(read('src/web/index.css'), /font-variant-numeric: tabular-nums/);
 });

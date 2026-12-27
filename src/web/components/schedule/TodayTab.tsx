@@ -291,14 +291,14 @@ export default function TodayTab({
       {/* Home header (Jim, 28 Dec 2026): Explore left, greeting
           + date beside it on the left, theme toggle left of
           profile. */}
-      <header className="mb-2.5 grid grid-cols-[36px_1fr_36px_36px] items-center">
+      <header className="mb-2.5 grid grid-cols-[36px_1fr_36px_36px] items-center gap-x-2">
         <GridMenu userId={userId} />
         <div className="min-w-0 pl-1 pr-2 text-left">
-          {/* Fixed justified block (Jim, 28 Dec 2026): greeting
-              words and weekday/month/day spread to the same
-              edges, font sizes unchanged. */}
+          {/* Greeting keeps natural word spacing (Jim, 28 Dec
+              2026); only the date line spreads to the block
+              edges. Font sizes unchanged. */}
           <div className="inline-flex max-w-full flex-col">
-            <p className="flex w-full justify-between gap-1.5 whitespace-nowrap text-xs font-medium text-[#667085]">
+            <p className="flex w-full gap-1 whitespace-nowrap text-xs font-medium text-[#667085]">
               {`${greeting}, ${name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}`
                 .split(' ')
                 .map((word, index, words) => (

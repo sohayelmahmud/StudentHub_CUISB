@@ -43,10 +43,10 @@ export default function ExamResourceLinks({
           key={link.key}
           type="button"
           onClick={link.onOpen}
-          className={`${variant === 'hero' ? 'hero-resource-card' : 'papers-subcard border'} flex min-w-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-transform duration-200 active:scale-[0.98]`}
+          className={`${variant === 'hero' ? 'hero-resource-card' : 'papers-subcard border'} flex min-w-0 items-center rounded-xl py-2.5 text-left transition-transform duration-200 active:scale-[0.98] ${split ? 'gap-2 px-2.5' : 'gap-2.5 px-3'}`}
           style={{ minHeight: 0 }}
         >
-          <span className={`${variant === 'hero' ? 'hero-resource-tile' : 'papers-subcard-tile'} flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]`}>
+          <span className={`${variant === 'hero' ? 'hero-resource-tile' : 'papers-subcard-tile'} flex shrink-0 items-center justify-center rounded-[10px] ${split ? 'h-8 w-8' : 'h-9 w-9'}`}>
             <Icon name={link.icon} className="h-5 w-5" />
           </span>
           <span className="min-w-0 flex-1">
@@ -57,9 +57,7 @@ export default function ExamResourceLinks({
               {split ? link.count : `${courseCode} · ${link.count}`}
             </span>
           </span>
-          {!split && (
-            <Icon name="chevron" className={`h-4 w-4 shrink-0 ${variant === 'hero' ? 'text-white/70' : 'text-[#98a2b3]'}`} />
-          )}
+          <Icon name="chevron" className={`h-4 w-4 shrink-0 ${variant === 'hero' ? 'text-white/70' : 'text-[#98a2b3]'}`} />
         </button>
       ))}
     </div>

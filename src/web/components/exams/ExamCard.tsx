@@ -49,13 +49,13 @@ export default function ExamCard({ exams, nextExamPapers, nextExamMaterials = 0,
         const past = exam.date < todayIso;
         return (
           <div key={`${exam.courseCode}-${exam.date}-${exam.startTime}`} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
-            <div className="w-[76px] shrink-0 whitespace-nowrap text-xs font-semibold text-[#16336d]">
+            <div className="flex w-[76px] shrink-0 flex-col whitespace-nowrap text-xs font-semibold text-[#16336d]">
               {formatExamDate(exam.date)}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
                 {formatStudentHubTime(exam.startTime)}
               </span>
               {restOnly && previousExam && (
-                <span className="mt-0.5 block text-[10px] font-semibold text-[#a06a2c]">
+                <span className="mt-auto block pt-1 text-[10px] font-semibold text-[#a06a2c]">
                   {examGapLabel(previousExam.date, exam.date)}
                 </span>
               )}
