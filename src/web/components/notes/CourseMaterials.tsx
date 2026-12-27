@@ -8,7 +8,6 @@ import {
 import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
 import { Icon, Skeleton } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
-import PostForm from './PostForm';
 import ExpandableSearch from '../shared/ExpandableSearch';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
@@ -135,7 +134,7 @@ export function MaterialRow({
 
 export default function CourseMaterials({
   title, subtitle, materials, grouped, initialKind, canManage, canAdd,
-  courses, courseCode, userName,
+  courses,
   userId, courseId, loading, bookmarks, onBookmark, onBack, onOpen, onChanged, onDeleted,
 }: {
   title: string;
@@ -161,7 +160,6 @@ export default function CourseMaterials({
   const [kind, setKind] = useState<MaterialKind>(initialKind);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [postOpen, setPostOpen] = useState(false);
   const [sheet, setSheet] = useState<{ editing: Material | null } | null>(null);
   const [toast, setToast] = useState('');
   // Sort (Jim, 25 Dec 2026): recent first unless the user picks
@@ -256,7 +254,7 @@ export default function CourseMaterials({
         {canAdd && (
           <button
             type="button"
-            onClick={() => setPostOpen(true)}
+            onClick={() => setSheet({ editing: null })}
             className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]"
             style={{ minHeight: 0 }}
           >
@@ -400,18 +398,6 @@ export default function CourseMaterials({
         </p>
       )}
 
-      {postOpen && courseCode && (
-        <PostForm
-          courses={courses.some((c) => c.code.toUpperCase() === courseCode)
-            ? courses : [{ code: courseCode, name: title }, ...courses]}
-          initialCourse={courseCode} initialKind={kind} uploaderName={userName}
-          onClose={() => setPostOpen(false)}
-          onPosted={(posted) => {
-            onChanged([...posted, ...materials.filter((m) => !posted.some((p) => p.id === m.id))]);
-            setPostOpen(false);
-            showToast('Posted');
-          }} />
-      )}
       {sheet && (
         <MaterialSheet
           kind={kind}

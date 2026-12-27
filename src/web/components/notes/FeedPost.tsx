@@ -130,7 +130,7 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
                   style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setEditing(true); }}>
                   <Icon name="pencil" className="h-[18px] w-[18px] shrink-0" /> Edit post
                 </button>
-                <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#b42318]"
+                <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600"
                   style={{ minHeight: 0 }} onClick={() => { setMenuOpen(false); setDeleting(true); }}>
                   <Icon name="trash" className="h-[18px] w-[18px] shrink-0" /> Delete
                 </button>
@@ -208,7 +208,7 @@ export default function FeedPost({ post, bookmarked, onBookmark, onOpen, canMana
                 Delete post only
                 <span className="block text-xs font-normal text-[#667085]">Documents stay in the course list</span>
               </button>
-              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#f3c6c0] px-3.5 py-3 text-left text-sm font-bold text-[#b42318]" style={{minHeight:0}}
+              <button type="button" disabled={busy} className="block w-full rounded-xl border border-[#f3c6c0] px-3.5 py-3 text-left text-sm font-bold text-red-600" style={{minHeight:0}}
                 onClick={async () => { setBusy(true); try { await deleteMaterialPost(postId, true); onDeletePost?.(true); } finally { setBusy(false); } }}>
                 Delete post and documents
                 <span className="block text-xs font-normal text-[#667085]">Documents are removed everywhere</span>
