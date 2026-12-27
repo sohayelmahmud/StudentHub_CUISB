@@ -566,6 +566,16 @@ html[data-theme="glass"][data-mode="dark"] .tag-chip-colorless { background-colo
 html[data-mode="dark"] .tag-dot-colorless { background-color: #2a3342 !important; border-color: rgba(255,255,255,.35); }
 .hero-room-chip { background-color: #eaedf3; color: #103274; }
 html[data-mode="dark"] .hero-room-chip { background-color: rgba(255,255,255,.16); color: #dce6ff; }
+/* Hero exam resource buttons sit on the navy hero in every
+   theme/mode (Jim, 28 Dec 2026): bg-white/10 washed pale in
+   light and the dark sweep turned it near-black. Dedicated
+   surface, one step lighter than the hero, white text kept. */
+.hero-resource-card { background-color: rgba(255,255,255,.13) !important; border: 1px solid rgba(255,255,255,.18); color: #ffffff; }
+html[data-theme="glass"] .hero-resource-card { background-color: rgba(255,255,255,.17) !important; border-color: rgba(255,255,255,.24); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
+html[data-mode="dark"] .hero-resource-card { background-color: rgba(147,178,255,.16) !important; border-color: rgba(147,178,255,.30); }
+html[data-theme="glass"][data-mode="dark"] .hero-resource-card { background-color: rgba(147,178,255,.20) !important; border-color: rgba(255,255,255,.20); }
+.hero-resource-tile { background-color: rgba(255,255,255,.16); color: #ffffff; }
+html[data-mode="dark"] .hero-resource-tile { background-color: rgba(255,255,255,.14); color: #dce6ff; }
 .papers-subcard-tile { background-color: #ffffff; color: #16336d; }
 html[data-mode="dark"] .papers-subcard-tile { background-color: rgba(147,178,255,.16); color: #a9c2f5; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard-tile { background-color: rgba(26,33,48,.55); }

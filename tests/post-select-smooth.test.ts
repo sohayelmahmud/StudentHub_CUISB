@@ -23,5 +23,5 @@ test('selecting files is local state only, multiple and reselectable', () => {
   // Input cleared after each pick, so removing a file and picking
   // it (or another) again still fires onChange.
   assert.match(postForm, /addFiles\(e\.target\.files\); e\.target\.value = ''/);
-  assert.match(sw, /studenthub-shell-v137/);
+  assert.match(sw, /studenthub-shell-v138/);
 });

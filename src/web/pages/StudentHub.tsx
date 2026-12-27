@@ -1542,6 +1542,21 @@ export default function StudentHub({
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
             selectTab('Papers');
           }}
+          onOpenNotes={() => {
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (!upcoming) return;
+            // Notes list first, then that course's materials page
+            // on top, exactly like opening it from the list: back
+            // walks course -> list -> Home, toggle pops both.
+            selectTab('Notes');
+            navigate(`/?tab=notes&course=${encodeURIComponent(upcoming.exam.courseCode)}`, {
+              state: { activeTab: 'Notes', pairLevel: 1, seeded: true, notesDepth: 2 },
+            });
+          }}
           onOpenPapersPage={() => { setOpenPaperCourse(null); selectTab('Papers'); }}
           paperCount={papers.length}
           showPapersCard={false}

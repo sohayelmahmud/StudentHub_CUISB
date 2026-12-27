@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
+import ExamResourceLinks from './ExamResourceLinks';
 import { diffDays, examGapLabel, pktToday } from '@shared/studyPlan';
 
 function formatExamDate(iso: string): string {
@@ -16,7 +17,7 @@ function examDaysLabel(iso: string): string {
   return `in ${days} days`;
 }
 
-export default function ExamCard({ exams, nextExamPapers, onOpenPapers, restOnly = false }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void; restOnly?: boolean }) {
+export default function ExamCard({ exams, nextExamPapers, nextExamMaterials = 0, onOpenPapers, onOpenNotes, restOnly = false }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; nextExamMaterials?: number; onOpenPapers?: () => void; onOpenNotes?: () => void; restOnly?: boolean }) {
   const [showAllExams, setShowAllExams] = useState(false);
   const todayIso = pktToday();
   const upcoming = exams.filter((exam) => exam.date >= todayIso);
@@ -79,15 +80,15 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers, restOnly
         );
       })}
     </div>
-    {!restOnly && nextExamPapers && nextExamPapers.papers > 0 && onOpenPapers && (
-      <button type="button" onClick={onOpenPapers} className="papers-subcard mt-2 flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center papers-subcard-tile rounded-[10px]"><Icon name="book" className="h-5 w-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-[#16336d]">Past papers</span>
-          <span className="mt-0.5 block text-xs text-[#667085]">{nextExamPapers.courseCode} · {nextExamPapers.papers} {nextExamPapers.papers === 1 ? 'paper' : 'papers'}</span>
-        </span>
-        <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#98a2b3]" />
-      </button>
+    {!restOnly && nextExamPapers && (
+      <ExamResourceLinks
+        variant="exam"
+        courseCode={nextExamPapers.courseCode}
+        papers={nextExamPapers.papers}
+        materials={nextExamMaterials}
+        onOpenPapers={onOpenPapers}
+        onOpenNotes={onOpenNotes}
+      />
     )}
   </Card>
   );

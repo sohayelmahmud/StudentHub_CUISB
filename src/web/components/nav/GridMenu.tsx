@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../shared';
-import { loadMode, spreadMode, THEME_CHANGE_EVENT, type AppMode } from '@/lib/theme';
 import { gridMenuSections, toggleGridFavourite, type GridFeature } from '@shared/gridMenu';
 import { historyStateWith, isBottomSheetTrapEntry, tabSearch } from '@shared/backNavigation';
 import { unmarkedNavPages, type NavbarPreference } from '@shared/navTabs';
@@ -16,7 +15,7 @@ import {
 // Home grid menu (Jim, 21-22 Dec 2026): grid icon top-left of
 // Home. GPA took Explore's navbar slot, so the extra features
 // live here. Flat panel, sections divided by space, no cards
-// (his reference). Order: top Dark mode + Notifications; middle
+// (his reference). Order: top Notifications; middle
 // starred features above a "More features" row opening a nested
 // list panel (his video: back arrow + "More features" header,
 // then Attendance / Resources / Focus Timer as rows with the
@@ -37,7 +36,6 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [featuresOpen, setFeaturesOpen] = useState(false);
-  const [mode, setMode] = useState<AppMode>(loadMode);
   const [toast, setToast] = useState('');
   const [favourites, setFavourites] = useState<GridFeature[]>(() => loadGridFavourites(userId));
   const [navbarPref, setNavbarPref] = useState<NavbarPreference>(() => loadNavbarPreference(userId));
@@ -51,11 +49,6 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   featuresOpenRef.current = featuresOpen;
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  useEffect(() => {
-    const refresh = () => setMode(loadMode());
-    window.addEventListener(THEME_CHANGE_EVENT, refresh);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, refresh);
-  }, []);
   // Account copy wins on sign-in, unless a local change is still
   // waiting to sync (offline star) — that one pushes instead.
   useEffect(() => {
@@ -212,19 +205,9 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
               </>
             ) : (
               <>
-            {/* Top section: Dark mode, Notifications */}
+            {/* Top section: Notifications (theme toggle lives
+                in the Home header now, Jim 28 Dec 2026) */}
             <div>
-              <button
-                type="button" className={row}
-                onClick={(e) => {
-                  const next = mode === 'dark' ? 'light' : 'dark';
-                  spreadMode(next, { x: e.clientX, y: e.clientY });
-                  setMode(next);
-                }}
-              >
-                <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px] shrink-0" />
-                <span className="whitespace-nowrap">{mode === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-              </button>
               <button type="button" className={row} onClick={() => showToast('Notifications — coming soon')}>
                 <Icon name="bell" className="h-[22px] w-[22px] shrink-0" />
                 <span className="whitespace-nowrap">Notifications</span>

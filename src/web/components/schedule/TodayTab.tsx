@@ -1,6 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
+import ExamResourceLinks from '../exams/ExamResourceLinks';
+import {
+  fetchMaterialCounts, loadCachedCounts, saveCachedCounts,
+  type MaterialCourseCounts,
+} from '../notes/materialStore';
 import TasksCard from '../tasks/TasksCard';
 import PlansCard from '../study/PlansCard';
 import PapersCard from '../papers/PapersCard';
@@ -8,6 +13,7 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import GridMenu from '../nav/GridMenu';
+import ThemeToggle from '../nav/ThemeToggle';
 import { allClassesPermanentlyOffBefore, applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { weekdayOfDate } from '@shared/makeup';
 import { pktToday } from '@shared/studyPlan';
@@ -99,6 +105,7 @@ export default function TodayTab({
   paperCount,
   showPapersCard,
   onOpenPapers,
+  onOpenNotes,
   onOpenPapersPage,
   onOpenTimetable,
   onOpenTasks,
@@ -132,6 +139,7 @@ export default function TodayTab({
   paperCount: number;
   showPapersCard: boolean;
   onOpenPapers: () => void;
+  onOpenNotes?: () => void;
   onOpenPapersPage: () => void;
   onOpenTimetable: () => void;
   onOpenTasks?: () => void;
@@ -167,6 +175,29 @@ export default function TodayTab({
   }, []);
 
   const heroSlot = activeSlot ?? nextSlot;
+  // Materials count for the next exam's course, so the hero /
+  // exam card can split Past papers | Notes (Jim, 28 Dec 2026).
+  // Cached counts paint first; the aggregate refresh is small
+  // and never blocks Home.
+  const [materialCounts, setMaterialCounts] = useState<MaterialCourseCounts[]>(
+    () => loadCachedCounts(userId),
+  );
+  useEffect(() => {
+    setMaterialCounts(loadCachedCounts(userId));
+    let cancelled = false;
+    void fetchMaterialCounts().then((rows) => {
+      if (!cancelled && rows.length) {
+        setMaterialCounts(rows);
+        saveCachedCounts(userId, rows);
+      }
+    }).catch(() => { /* cached counts stand offline */ });
+    return () => { cancelled = true; };
+  }, [userId]);
+  const nextExamMaterials = nextExamPapers
+    ? materialCounts.find(
+        (row) => row.code.toUpperCase() === nextExamPapers.courseCode.toUpperCase(),
+      )?.total ?? 0
+    : 0;
 
   // No class left today: at night (8pm onwards) preview tomorrow's
   // first class. Otherwise keep the plain "NO CLASSES" hero, and if
@@ -257,18 +288,33 @@ export default function TodayTab({
 
   return (
     <>
-      {/* Home header (Jim, 22 Dec 2026): grid menu left, greeting
-          + date centre, profile right. Dark/Bell moved into grid. */}
-      <header className="mb-2.5 grid grid-cols-[36px_1fr_36px] items-center">
+      {/* Home header (Jim, 28 Dec 2026): Explore left, greeting
+          + date beside it on the left, theme toggle left of
+          profile. */}
+      <header className="mb-2.5 grid grid-cols-[36px_1fr_36px_36px] items-center">
         <GridMenu userId={userId} />
-        <div className="min-w-0 px-2 text-center">
-          <p className="truncate text-xs font-medium text-[#667085]">
-            {greeting}, {name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}
-          </p>
-          <h1 className="truncate text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
-            {today}
-          </h1>
+        <div className="min-w-0 pl-1 pr-2 text-left">
+          {/* Fixed justified block (Jim, 28 Dec 2026): greeting
+              words and weekday/month/day spread to the same
+              edges, font sizes unchanged. */}
+          <div className="inline-flex max-w-full flex-col">
+            <p className="flex w-full justify-between gap-1.5 whitespace-nowrap text-xs font-medium text-[#667085]">
+              {`${greeting}, ${name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}`
+                .split(' ')
+                .map((word, index, words) => (
+                  <span key={index} className={index === words.length - 1 ? 'min-w-0 truncate' : 'shrink-0'}>
+                    {word}
+                  </span>
+                ))}
+            </p>
+            <h1 className="flex w-full justify-between gap-1.5 whitespace-nowrap text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
+              {today.split(' ').map((word, index) => (
+                <span key={index} className="shrink-0">{word}</span>
+              ))}
+            </h1>
+          </div>
         </div>
+        <ThemeToggle />
         {feedMode && canPost ? (
           <button
             type="button" aria-label="New post" title="New post" onClick={() => onPost?.()}
@@ -321,16 +367,15 @@ export default function TodayTab({
                   </span>
                 </div>
               )}
-              {nextExamPapers && nextExamPapers.papers > 0 && (
-                <button type="button" onClick={onOpenPapers}
-                  className="mt-3 flex w-full items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 text-left" style={{ minHeight: 0 }}>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/15"><Icon name="book" className="h-5 w-5" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-white">Past papers</span>
-                    <span className="mt-0.5 block text-xs text-white/75">{nextExamPapers.courseCode} · {nextExamPapers.papers} {nextExamPapers.papers === 1 ? 'paper' : 'papers'}</span>
-                  </span>
-                  <Icon name="chevron" className="h-4 w-4 shrink-0 text-white/70" />
-                </button>
+              {nextExamPapers && (
+                <ExamResourceLinks
+                  variant="hero"
+                  courseCode={nextExamPapers.courseCode}
+                  papers={nextExamPapers.papers}
+                  materials={nextExamMaterials}
+                  onOpenPapers={onOpenPapers}
+                  onOpenNotes={onOpenNotes}
+                />
               )}
             </>
           ) : heroSlot ? (
@@ -520,7 +565,7 @@ export default function TodayTab({
         </Card>
       ) : (
         <>
-          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} restOnly={Boolean(heroExam)} />
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} nextExamMaterials={nextExamMaterials} onOpenPapers={onOpenPapers} onOpenNotes={onOpenNotes} restOnly={Boolean(heroExam)} />
           <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} loadError={loadError} />
           <PlansCard userId={userId} onOpenPlans={onOpenPlans} />
         </>
