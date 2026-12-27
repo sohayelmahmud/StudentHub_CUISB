@@ -55,19 +55,14 @@ async function slot(): Promise<() => void> {
   let done = false;
   return () => { if (done) return; done = true; const n = waiters.shift(); if (n) n(); else active -= 1; };
 }
-function idle(): Promise<void> {
-  return new Promise((resolve) => {
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: object) => void }).requestIdleCallback;
-    if (ric) ric(() => resolve(), { timeout: 1500 }); else setTimeout(resolve, 50);
-  });
-}
 export function loadDocThumb(key: string, url: string): Promise<DocThumb | null> {
   const hit = memory.get(key); if (hit) return Promise.resolve(hit);
   const existing = inflight.get(key); if (existing) return existing;
   const task = (async (): Promise<DocThumb | null> => {
     const cached = await idbGet(key);
     if (cached) { remember(key, cached); return cached; }
-    await idle();
+    // No idle wait: feed thumbnails load right after Home, before
+    // the BFS prefetch queue (Jim, 27 Dec 2026).
     const release = await slot();
     let loading: { destroy: () => Promise<void> } | null = null;
     try {

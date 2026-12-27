@@ -118,6 +118,11 @@ test('thumbnails background-generated, local cache max 50, never SW-cache full P
   assert.doesNotMatch(papers, /prefetchDocThumbs|useDocThumb/);
   assert.match(papers, /new IntersectionObserver/);
   assert.doesNotMatch(papers, /formatSize/);
+  // Load order: Home, feed thumbnails, then BFS (27 Dec 2026).
+  const hub = read('src/web/pages/StudentHub.tsx');
+  assert.ok(hub.indexOf('warmFeedThumbs') < hub.indexOf('prefetchOnIdle(['),
+    'feed thumbnails warm before BFS prefetch starts');
+  assert.doesNotMatch(thumbs, /requestIdleCallback/, 'no idle wait before thumbnail download');
 });
 
 test('paper viewer renders pages lazily and destroys its document', () => {

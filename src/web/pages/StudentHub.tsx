@@ -882,15 +882,34 @@ export default function StudentHub({
   // navbar order (PaperViewer last: only reached from Papers): first
   // paint stays light, later taps (and offline revisits) hit a
   // cached chunk. Shared queue with App — see idlePrefetch.
+  const feedWarmKey = `${user?.id ?? 'guest'}:${visibleSchedule.courses.map((c) => c.code.toUpperCase()).join(',')}`;
+  const feedWarmedRef = useRef('');
   useEffect(() => {
-    // BFS from Home: level 1 navbar tabs, level 2 their toggles,
-    // level 3 deep pages — one per idle slice, Home never waits.
-    prefetchOnIdle([
-      [1, loadTimetableTab], [1, loadTasksPage], [1, loadPapersPage], [1, loadDashboard],
-      [2, loadFeedPage], [2, loadNotesPage], [2, loadStudyPlansPage], [2, loadTargetGpaPage],
-      [3, loadYouTab], [3, loadAttendancePage], [3, loadPaperViewer],
-    ]);
-  }, []);
+    if (!visibleSchedule.courses.length || feedWarmedRef.current === feedWarmKey) return;
+    feedWarmedRef.current = feedWarmKey;
+    let cancelled = false;
+    // BFS from Home, after feed thumbnails (Jim, 27 Dec 2026):
+    // Home first, then feed
+    // thumbnails, then BFS — level 1 navbar tabs, level 2 their
+    // toggles, level 3 deep pages, one per idle slice. The BFS
+    // queue starts only after the thumbnail warm finishes (or its
+    // cap), so chunks never compete with thumbnail downloads.
+    void (async () => {
+      try {
+        const { warmFeedThumbs } = await import('@/lib/feedThumbWarm');
+        await warmFeedThumbs(
+          visibleSchedule.courses.map((c) => c.code.toUpperCase()), user?.id ?? null);
+      } catch { /* warm is best-effort; BFS still runs */ }
+      if (cancelled) return;
+      prefetchOnIdle([
+        [1, loadTimetableTab], [1, loadTasksPage], [1, loadPapersPage], [1, loadDashboard],
+        [2, loadFeedPage], [2, loadNotesPage], [2, loadStudyPlansPage], [2, loadTargetGpaPage],
+        [3, loadYouTab], [3, loadAttendancePage], [3, loadPaperViewer],
+      ]);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedWarmKey]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
     const ownerId = user?.id ?? null;
