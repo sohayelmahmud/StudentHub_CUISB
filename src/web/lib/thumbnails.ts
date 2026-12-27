@@ -13,6 +13,32 @@ const memory = new Map<string, DocThumb>();
 const inflight = new Map<string, Promise<DocThumb | null>>();
 let active = 0;
 const waiters: Array<() => void> = [];
+// Post form open: pause generation entirely (Jim, 27 Dec 2026).
+// The form shows no thumbnails, but the feed behind it kept
+// downloading/rendering PDFs, so file select lagged and adding
+// 2-3 files felt broken. In-flight downloads abort and retry
+// after the form closes; cached thumbs still show instantly.
+let pauseCount = 0;
+const pauseWaiters: Array<() => void> = [];
+const activeControllers = new Set<AbortController>();
+export function pauseDocThumbs(): () => void {
+  pauseCount += 1;
+  for (const controller of activeControllers) controller.abort();
+  let resumed = false;
+  return () => {
+    if (resumed) return;
+    resumed = true;
+    pauseCount = Math.max(0, pauseCount - 1);
+    if (pauseCount === 0) {
+      for (const wake of pauseWaiters.splice(0)) wake();
+    }
+  };
+}
+async function waitWhilePaused(): Promise<void> {
+  while (pauseCount > 0) {
+    await new Promise<void>((resolve) => pauseWaiters.push(resolve));
+  }
+}
 if (typeof window !== 'undefined') {
   window.addEventListener(ACCOUNT_CHANGE_EVENT, () => memory.clear());
 }
@@ -59,34 +85,53 @@ export function loadDocThumb(key: string, url: string): Promise<DocThumb | null>
   const hit = memory.get(key); if (hit) return Promise.resolve(hit);
   const existing = inflight.get(key); if (existing) return existing;
   const task = (async (): Promise<DocThumb | null> => {
-    const cached = await idbGet(key);
-    if (cached) { remember(key, cached); return cached; }
-    // No idle wait: feed thumbnails load right after Home, before
-    // the BFS prefetch queue (Jim, 27 Dec 2026).
-    const release = await slot();
-    let loading: { destroy: () => Promise<void> } | null = null;
     try {
-      const pdfjs = await import('pdfjs-dist');
-      pdfjs.GlobalWorkerOptions.workerSrc =
-        (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-      const response = await fetch(url, { cache: 'no-store', credentials: 'include' });
-      if (!response.ok) return null;
-      const docTask = pdfjs.getDocument({ data: await response.arrayBuffer() });
-      loading = docTask;
-      const doc = await docTask.promise;
-      const page = await doc.getPage(1);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: 320 / base.width });
-      const canvas = document.createElement('canvas');
-      canvas.width = viewport.width; canvas.height = viewport.height;
-      await page.render({ canvas, viewport }).promise;
-      page.cleanup();
-      const thumb = { src: canvas.toDataURL('image/jpeg', 0.72), pages: doc.numPages };
-      remember(key, thumb); void idbPut(key, thumb);
-      return thumb;
-    } catch { return null; } finally {
-      if (loading) void loading.destroy().catch(() => undefined);
-      release(); inflight.delete(key);
+      const cached = await idbGet(key);
+      if (cached) { remember(key, cached); return cached; }
+      // Retry loop: a pause (post form open) aborts the download,
+      // then generation resumes once the form closes.
+      for (;;) {
+        await waitWhilePaused();
+        // No idle wait: feed thumbnails load right after Home, before
+        // the BFS prefetch queue (Jim, 27 Dec 2026).
+        const release = await slot();
+        const controller = new AbortController();
+        activeControllers.add(controller);
+        let loading: { destroy: () => Promise<void> } | null = null;
+        try {
+          if (pauseCount > 0) continue;
+          const pdfjs = await import('pdfjs-dist');
+          pdfjs.GlobalWorkerOptions.workerSrc =
+            (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+          const response = await fetch(url, {
+            cache: 'no-store', credentials: 'include', signal: controller.signal,
+          });
+          if (!response.ok) return null;
+          const docTask = pdfjs.getDocument({ data: await response.arrayBuffer() });
+          loading = docTask;
+          const doc = await docTask.promise;
+          if (pauseCount > 0) continue;
+          const page = await doc.getPage(1);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: 320 / base.width });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvas, viewport }).promise;
+          page.cleanup();
+          const thumb = { src: canvas.toDataURL('image/jpeg', 0.72), pages: doc.numPages };
+          remember(key, thumb); void idbPut(key, thumb);
+          return thumb;
+        } catch {
+          if (pauseCount > 0) continue;
+          return null;
+        } finally {
+          activeControllers.delete(controller);
+          if (loading) void loading.destroy().catch(() => undefined);
+          release();
+        }
+      }
+    } finally {
+      inflight.delete(key);
     }
   })();
   inflight.set(key, task);

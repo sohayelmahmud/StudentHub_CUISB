@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v128';
+const CACHE_NAME = 'studenthub-shell-v129';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 const MATERIALS_CACHE = 'studenthub-materials-v1';
 // Opened papers stay available offline, but the cache is bounded:

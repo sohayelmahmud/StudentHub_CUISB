@@ -10,6 +10,7 @@ import {
   createMaterial, createMaterialPost, deleteMaterial, fetchTeachers, updateMaterial, updateMaterialPost, type TeacherChoice,
 } from '../notes/materialStore';
 import type { NotesCourse } from '../notes/NotesPage';
+import { pauseDocThumbs } from '@/lib/thumbnails';
 
 interface Attachment {
   key: number;
@@ -63,6 +64,11 @@ export default function PostForm({
   const fileRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
   const replaceKey = useRef<number | null>(null);
+
+  // No thumbnail work while selecting files (Jim, 27 Dec 2026):
+  // the feed behind kept generating, select lagged. Upload still
+  // happens only on the final Post/Save click below.
+  useEffect(() => pauseDocThumbs(), []);
 
   // Phone back closes the form, like a page.
   useEffect(() => {
