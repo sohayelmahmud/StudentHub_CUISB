@@ -19,6 +19,8 @@ export interface Material {
   details: string | null;
   linkUrl: string | null;
   sizeBytes: number | null;
+  /** Known locally after thumbnail render; shown as 26p. */
+  pageCount?: number | null;
   hasFile: boolean;
   /** PPT/PPTX slides only: converting -> ready | failed. */
   conversionStatus?: 'converting' | 'ready' | 'failed' | null;
@@ -157,7 +159,7 @@ export function formatMaterialSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Row meta line: label · PDF · size, or label · Link. A
+/** Row meta line: label · 26p, or label · Link. A
  *  PPT/PPTX still converting (or failed) says so in the same
  *  meta line, so the row height never grows. */
 export function materialMeta(material: Material): string {
@@ -167,7 +169,8 @@ export function materialMeta(material: Material): string {
   } else if (material.conversionStatus === 'failed') {
     parts.push((material.originalFormat ?? 'pptx').toUpperCase(), 'Conversion failed');
   } else if (material.hasFile) {
-    parts.push('PDF', formatMaterialSize(material.sizeBytes) || null);
+    // Page count, not file size (Jim, 27 Dec 2026).
+    parts.push(material.pageCount ? `${material.pageCount}p` : null);
   } else if (material.linkUrl) {
     parts.push('Link');
   }

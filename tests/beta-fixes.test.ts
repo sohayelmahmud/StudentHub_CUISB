@@ -106,15 +106,17 @@ test('signup consent small text under Create Account, no checkbox', () => {
   assert.doesNotMatch(auth, />essential cookies<\/Link>/, 'essential cookies is plain text, not a link');
 });
 
-test('paper thumbnails are concurrency/cache capped and never SW-cache full PDFs', () => {
-  const page = read('src/web/components/papers/PapersPage.tsx');
-  assert.match(page, /const THUMB_CACHE_MAX = 60;/);
-  assert.match(page, /const THUMB_CONCURRENCY = 2;/);
-  assert.match(page, /while \(thumbCache\.size > THUMB_CACHE_MAX\)/);
-  assert.match(page, /cache: 'no-store'/);
-  assert.match(page, /if \(!response\.ok\) return null;/);
-  assert.match(page, /loadingTask\.destroy\(\)/);
-  assert.match(page, /ACCOUNT_CHANGE_EVENT, \(\) => thumbCache\.clear\(\)/);
+test('thumbnails background-generated, local cache max 50, never SW-cache full PDFs', () => {
+  const thumbs = read('src/web/lib/thumbnails.ts');
+  assert.match(thumbs, /const MAX = 50;/);
+  assert.match(thumbs, /indexedDB\.open\('studenthub-thumbs'/);
+  assert.match(thumbs, /cache: 'no-store'/);
+  assert.match(thumbs, /if \(!response\.ok\) return null;/);
+  assert.match(thumbs, /loading\.destroy\(\)/);
+  assert.match(thumbs, /ACCOUNT_CHANGE_EVENT, \(\) => memory\.clear\(\)/);
+  const papers = read('src/web/components/papers/PapersPage.tsx');
+  assert.match(papers, /prefetchDocThumbs/);
+  assert.doesNotMatch(papers, /formatSize/);
 });
 
 test('paper viewer renders pages lazily and destroys its document', () => {

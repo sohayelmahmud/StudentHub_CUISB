@@ -10,6 +10,7 @@ import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
 import { mergeSavedPapers } from '@shared/savedPapers';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
+import { useDocThumb } from '@/lib/thumbnails';
 import { Card, Icon, Skeleton } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
 import PostForm from './PostForm';
@@ -548,6 +549,7 @@ export default function NotesPage({
                   key={material.id}
                   material={material}
                   showCourse
+                  mine={myCourses.some((c) => c.code.toUpperCase() === material.courseCode.toUpperCase())}
                   divided={index > 0}
                   bookmarked={bookmarks.includes(material.id)}
                   canManage={canManage}
@@ -657,15 +659,54 @@ function relativeTime(iso: string): string {
   if (days < 7) return `${days}d ago`;
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
-function attachmentTag(material: Material): string {
-  if (material.originalFormat) return material.originalFormat.toUpperCase();
-  if (material.hasFile) return 'PDF';
-  return 'LINK';
+/** Attachment thumbnail (Jim, 27 Dec 2026): first page from the
+ *  local cache, light placeholder until ready, no PPT/PDF tag. */
+function AttachmentThumb({ material, className }: { material: Material; className: string }) {
+  const thumb = useDocThumb(`material:${material.id}`,
+    material.hasFile ? materialFileUrl(material) : null, material.hasFile);
+  return (
+    <span className={`relative block overflow-hidden bg-white ${className}`}>
+      {thumb
+        ? <img src={thumb.src} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+        : <span className="absolute inset-0 flex items-center justify-center bg-[linear-gradient(160deg,#ffffff,#eef3ff)] text-[15px] font-extrabold text-[#98a2b3]">
+            {material.linkUrl ? '↗' : '···'}
+          </span>}
+    </span>
+  );
+}
+function useMaterialPages(material: Material, mine = true): number | null {
+  const thumb = useDocThumb(`material:${material.id}`,
+    material.hasFile ? materialFileUrl(material) : null, material.hasFile && mine);
+  return thumb?.pages ?? material.pageCount ?? null;
+}
+function AttachmentFoot({ material, small, stacked }: {
+  material: Material; small?: boolean; stacked?: boolean;
+}) {
+  const pages = useMaterialPages(material);
+  const label = material.label?.trim() || null;
+  const tail = material.conversionStatus === 'converting' ? 'Converting…'
+    : material.conversionStatus === 'failed' ? 'Conversion failed'
+    : pages ? `${pages}p` : material.linkUrl ? 'Link' : null;
+  return (
+    <span className="block min-w-0">
+      <span className={`block font-bold leading-[1.3] text-[#16233f] ${small ? 'min-h-[25px] text-[10.5px] leading-[1.2]' : 'text-sm'}`}>
+        {material.title}
+      </span>
+      {stacked ? (<>
+        {label && <span className="mt-0.5 block text-[11px] text-[#8a97ad]">{label}</span>}
+        {tail && <span className="mt-0.5 block text-[11px] text-[#8a97ad]">{tail}</span>}
+      </>) : (
+        <span className={`mt-0.5 block text-[#8a97ad] ${small ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+          {[label, tail].filter(Boolean).join(' · ')}
+        </span>
+      )}
+    </span>
+  );
 }
 
-/** Light feed post, exactly the approved mock (Jim, 27 Dec
- *  2026): no heavy card — avatar, name, caption, course line,
- *  one light attachment box, Save underneath. */
+/** Feed post with thumbnails, mock 11-feed-thumbnails3 (Jim,
+ *  27 Dec 2026): caption, details reference section, 1 = long
+ *  row, 2 = side by side, 3+ = grid with smaller titles. */
 function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
   post: MaterialPost;
   bookmarked: boolean;
@@ -674,14 +715,18 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
 }) {
   const name = post.uploaderName ?? 'StudentHub';
   const colour = AVATAR_COLOURS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_COLOURS.length];
-  const subline = (material: Material): string => {
-    if (material.linkUrl) {
-      try { return new URL(material.linkUrl).hostname; } catch { return material.linkUrl; }
-    }
-    const size = materialMeta({ ...material, label: '' }).replace(/^PDF\s*·\s*/, '');
-    return [material.details?.trim() || material.label?.trim() || null, size || null]
-      .filter(Boolean).join(' · ');
-  };
+  const detailed = post.attachments.filter((m) => m.details?.trim());
+  const details = detailed.length > 0 && (
+    <div className="mt-2 border-l-2 border-[rgba(10,42,107,0.25)] py-0.5 pl-2.5 text-[12.5px] leading-[1.45] text-[#5b6b86]">
+      <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-[0.1em] text-[#8a97ad]">Details</span>
+      {post.attachments.length === 1
+        ? <p>{detailed[0].details}</p>
+        : detailed.map((m) => (
+          <p key={m.id}><span className="font-bold text-[#26334d]">{m.title}:</span> {m.details}</p>
+        ))}
+    </div>
+  );
+  const card = 'overflow-hidden rounded-2xl border border-[rgba(160,175,200,0.35)] bg-white/[0.72] text-left';
   return (
     <article className="relative border-t border-[rgba(100,120,160,0.14)] px-[2px] pb-[9px] pt-[11px] first:border-t-0 first:pt-1.5">
       <div className="flex items-center gap-[11px]">
@@ -697,30 +742,46 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
       {post.caption && (
         <p className="mt-2 whitespace-pre-wrap text-[15px] leading-[1.45] text-[#1c2a47]">{post.caption}</p>
       )}
+      {!post.caption && details}
       <p className="mt-[5px] text-[12.5px] leading-normal text-[#7a879c]">
         <span className="font-bold text-[#0a2a6b]">{post.courseCode}</span>
         {' · '}{kindLabel(post.kind)}
         {post.teacherName ? ` · ${post.teacherName}` : ''}
       </p>
-      <div className="mt-2 overflow-hidden rounded-2xl border border-[rgba(160,175,200,0.35)] bg-white/[0.72]">
-        {post.attachments.map((material, index) => (
-          <button key={material.id} type="button" onClick={() => onOpen(material)}
-            className={`flex w-full items-center gap-[11px] px-3 py-[9px] text-left ${index > 0 ? 'border-t border-[rgba(100,120,160,0.12)]' : ''}`}
-            style={{ minHeight: 0 }}>
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[10.5px] font-extrabold ${
-              attachmentTag(material) === 'PDF' ? 'bg-[#fef3c7] text-[#92400e]'
-                : attachmentTag(material) === 'LINK' ? 'bg-[#dcfce7] text-[#166534]'
-                  : 'bg-[#e0e7ff] text-[#0a2a6b]'}`}>
-              {attachmentTag(material) === 'LINK' ? '↗'
-                : attachmentTag(material) === 'PPTX' ? 'PPT' : attachmentTag(material)}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold leading-normal text-[#16233f]">{material.title}</span>
-              <span className="block truncate text-[11.5px] leading-normal text-[#7a879c]">{subline(material)}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      {post.caption && details}
+      {post.attachments.length === 1 ? (
+        <button type="button" onClick={() => onOpen(post.attachments[0])}
+          className={`${card} mt-2 flex w-full items-stretch`} style={{ minHeight: 0 }}>
+          <AttachmentThumb material={post.attachments[0]} className="h-[104px] w-32 shrink-0" />
+          <span className="flex min-w-0 flex-1 flex-col justify-center px-3.5 py-2.5">
+            <AttachmentFoot material={post.attachments[0]} stacked />
+          </span>
+        </button>
+      ) : post.attachments.length === 2 ? (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {post.attachments.map((material) => (
+            <button key={material.id} type="button" onClick={() => onOpen(material)}
+              className={card} style={{ minHeight: 0 }}>
+              <AttachmentThumb material={material} className="h-[132px] w-full" />
+              <span className="block border-t border-[rgba(100,120,160,0.12)] px-2.5 pb-[9px] pt-2">
+                <AttachmentFoot material={material} />
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {post.attachments.map((material) => (
+            <button key={material.id} type="button" onClick={() => onOpen(material)}
+              className={`${card} rounded-[14px]`} style={{ minHeight: 0 }}>
+              <AttachmentThumb material={material} className="h-[86px] w-full" />
+              <span className="block border-t border-[rgba(100,120,160,0.12)] px-2 pb-[7px] pt-1.5">
+                <AttachmentFoot material={material} small />
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {onBookmark && (
         <button type="button" onClick={onBookmark}
           className={`mt-[7px] flex items-center gap-1.5 text-[13px] font-bold ${bookmarked ? 'text-[#0a2a6b]' : 'text-[#5b6b86]'}`}
@@ -734,9 +795,9 @@ function FeedPost({ post, bookmarked, onBookmark, onOpen }: {
 }
 
 function MaterialRow({
-  material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete,
+  material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete, mine,
 }: {
-  material: Material;
+  material: Material; mine?: boolean;
   showCourse?: boolean;
   divided?: boolean;
   canManage?: boolean;
@@ -758,8 +819,9 @@ function MaterialRow({
       ? { bottom: window.innerHeight - rect.top + 4, right }
       : { top: rect.bottom + 4, right });
   };
+  const pages = useMaterialPages(material, mine);
   const metaRest = [showCourse ? material.courseCode : null,
-    materialMeta({ ...material, label: '' }) || null].filter(Boolean).join(' · ');
+    materialMeta({ ...material, label: '', pageCount: pages }) || null].filter(Boolean).join(' · ');
   return (
     <div className={`relative flex items-center ${divided ? 'border-t border-[#eef2f8]' : ''}`}>
       <button
@@ -1095,6 +1157,7 @@ function CourseMaterials({
               <MaterialRow
                 key={material.id}
                 material={material}
+                mine={courses.some((c) => c.code.toUpperCase() === material.courseCode.toUpperCase())}
                 divided={index > 0}
                 canManage={canManage}
                 bookmarked={bookmarks.includes(material.id)}

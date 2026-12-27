@@ -75,7 +75,8 @@ test('token search: AND across title/details/label/course, partial, case-insensi
 });
 
 test('row meta: label, PDF and size, or Link', () => {
-  assert.equal(materialMeta(material({})), 'Lectures 11–17 · PDF · 2.3 MB');
+  assert.equal(materialMeta(material({ pageCount: 26 })), 'Lectures 11–17 · 26p');
+  assert.equal(materialMeta(material({})), 'Lectures 11–17');
   assert.equal(
     materialMeta(material({ label: null, hasFile: false, linkUrl: 'https://example.com', sizeBytes: null })),
     'Link',
@@ -128,7 +129,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v113/);
+  assert.match(sw, /studenthub-shell-v114/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
