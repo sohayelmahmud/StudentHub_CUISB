@@ -6,6 +6,7 @@ import { validateGradeScale } from '../../shared/gradeScaleValidation.ts';
 import { validateCourseCredits, validateSchemePart } from '../../shared/schemeValidation.ts';
 import type { AppContext } from '../types.ts';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
+import { getKnownPrograms } from '../utils/knownPrograms.ts';
 import { parseStoredPreferences, validatePreferences, type UserPreferences } from '../../shared/preferences.ts';
 import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 
@@ -293,20 +294,9 @@ academicRoutes.post('/api/semesters/ensure-program', async (c) => {
     }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Choose a valid program and semester' }, 400);
 
-    // Check known programs dynamically from database tables rather than a hardcoded list.
-    const knownProgramsRes = await c.env.gpa_db.prepare(
-        `SELECT DISTINCT program FROM (
-                SELECT program FROM routine_sections
-                UNION SELECT program FROM routine_options
-                UNION SELECT program FROM course_templates
-                UNION SELECT program FROM routine_slots
-             ) WHERE program IS NOT NULL AND TRIM(program) != ''`,
-    ).all<{ program: string }>();
-    const knownPrograms = knownProgramsRes.results.map((r) => r.program.trim().toUpperCase());
-    try {
-        const registry = await c.env.gpa_db.prepare('SELECT code FROM programs').all<{ code: string }>();
-        for (const row of registry.results) knownPrograms.push(row.code.trim().toUpperCase());
-    } catch { /* registry may not exist yet */ }
+    // Check known programs dynamically (KV-cached UNION,
+    // knownPrograms.ts) rather than a hardcoded list.
+    const knownPrograms = await getKnownPrograms(c.env, null);
     if (knownPrograms.length && !knownPrograms.includes(parsed.data.program)) {
         return c.json({ error: 'Choose a valid program and semester' }, 400);
     }

@@ -59,6 +59,16 @@ type PaperRow = {
 
 const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
 
+// All-courses counts change only on upload/delete, but the
+// GROUP BY scan ran on every Papers load for every student
+// (29 Dec 2026 D1 limit). KV-cached; upload/delete clear the
+// key so a new paper still shows at once, TTL is only a net
+// for catalogue renames done outside this Worker.
+const ALL_COURSES_CACHE_KEY = 'papers:all-courses:v1';
+async function clearAllCoursesCache(env: Env): Promise<void> {
+    try { await env.PAPERS?.delete(ALL_COURSES_CACHE_KEY); } catch { /* TTL net */ }
+}
+
 function parseCodes(raw: string | undefined): string[] {
     if (!raw) return [];
     return [...new Set(raw.split(',').map((c) => c.trim().toUpperCase()).filter((c) => codePattern.test(c)))].slice(0, 30);
@@ -71,15 +81,34 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
     const codes = parseCodes(c.req.query('codes'));
         { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
     try {
-        const all = await c.env.gpa_db
-            .prepare(`SELECT p.course_code, COUNT(*) AS n, MAX(pr.name) AS course_name
-                      FROM papers p LEFT JOIN preset_courses pr
-                        ON UPPER(pr.code) = UPPER(p.course_code)
-                      GROUP BY course_code ORDER BY p.course_code`)
-            .all<{ course_code: string; n: number; course_name: string | null }>()
-            .catch(() => c.env.gpa_db
-                .prepare('SELECT course_code, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code ORDER BY course_code')
-                .all<{ course_code: string; n: number; course_name: string | null }>());
+        type AllCourse = { courseCode: string; count: number; courseName: string | null };
+        let allCourses: AllCourse[] | null = null;
+        try {
+            const cached = await c.env.PAPERS?.get(ALL_COURSES_CACHE_KEY, 'json') as AllCourse[] | null;
+            if (Array.isArray(cached)) allCourses = cached;
+        } catch { /* cache unreadable; D1 below is the truth */ }
+        if (!allCourses) {
+            const all = await c.env.gpa_db
+                .prepare(`SELECT p.course_code, COUNT(*) AS n, MAX(pr.name) AS course_name
+                          FROM papers p LEFT JOIN preset_courses pr
+                            ON UPPER(pr.code) = UPPER(p.course_code)
+                          GROUP BY course_code ORDER BY p.course_code`)
+                .all<{ course_code: string; n: number; course_name: string | null }>()
+                .catch(() => c.env.gpa_db
+                    .prepare('SELECT course_code, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code ORDER BY course_code')
+                    .all<{ course_code: string; n: number; course_name: string | null }>());
+            allCourses = all.results.map((r) => ({
+                courseCode: r.course_code, count: r.n,
+                // Preset catalogue first (DSC300 lives there, not in
+                // the hardcoded list), hardcoded as fallback.
+                courseName: r.course_name
+                    ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
+                    ?? null,
+            }));
+            try {
+                await c.env.PAPERS?.put(ALL_COURSES_CACHE_KEY, JSON.stringify(allCourses), { expirationTtl: 3600 });
+            } catch { /* next load refills */ }
+        }
         let papers: unknown[] = [];
         if (codes.length > 0) {
             const marks = codes.map(() => '?').join(',');
@@ -105,17 +134,7 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
         // minutes after upload). Offline copy is the client's
         // own localStorage cache, refreshed on every load.
         c.header('Cache-Control', 'no-store');
-        return c.json({
-            papers,
-            allCourses: all.results.map((r) => ({
-                courseCode: r.course_code, count: r.n,
-                // Preset catalogue first (DSC300 lives there, not in
-                // the hardcoded list), hardcoded as fallback.
-                courseName: r.course_name
-                    ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
-                    ?? null,
-            })),
-        });
+        return c.json({ papers, allCourses });
     } catch {
         return c.json({ papers: [], allCourses: [] });
     }
@@ -460,6 +479,7 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
         }
         results.push({ file: file.name, ok: true, message: key });
     }
+    if (results.some((r) => r.ok)) await clearAllCoursesCache(c.env);
     return c.json({ results });
 });
 
@@ -518,6 +538,7 @@ paperRoutes.delete('/api/admin/papers/:id', async (c) => {
         c.env.gpa_db.prepare('DELETE FROM user_paper_opens WHERE paper_id = ?').bind(id),
         c.env.gpa_db.prepare('DELETE FROM papers WHERE id = ?').bind(id),
     ]);
+    await clearAllCoursesCache(c.env);
     return c.json({ ok: true });
 });
 

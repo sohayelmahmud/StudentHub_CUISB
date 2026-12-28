@@ -38,6 +38,15 @@ const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
 
 const kvKey = (id: number) => `material:${id}`;
 
+// Per-course counts change only on upload/edit/delete; the
+// GROUP BY scan ran on every Notes load (29 Dec 2026 D1
+// limit). KV-cached, cleared by every mutation below so a
+// new upload still shows at once; TTL nets outside renames.
+const COUNTS_CACHE_KEY = 'materials:counts:v1';
+async function clearCountsCache(env: Env): Promise<void> {
+    try { await env.PAPERS?.delete(COUNTS_CACHE_KEY); } catch { /* TTL net */ }
+}
+
 // Runtime ensure, same pattern as study plans/tasks: migration
 // 0027 creates these properly; ensuring here means deploy order
 // never breaks the page. Keyed on the DB binding object so a
@@ -302,6 +311,10 @@ materialRoutes.get('/api/materials/feed', async (c) => {
 // course list never needs every material row just for counts.
 materialRoutes.get('/api/materials/counts', async (c) => {
     await ensureMaterialsSchema(c.env.gpa_db);
+    try {
+        const cached = await c.env.PAPERS?.get(COUNTS_CACHE_KEY, 'json') as { courses: unknown[] } | null;
+        if (cached && Array.isArray(cached.courses)) return c.json(cached);
+    } catch { /* cache unreadable; D1 below is the truth */ }
     const rows = await c.env.gpa_db.prepare(
         `SELECT m.course_id, m.kind, COUNT(*) AS c, MAX(p.name) AS course_name
          FROM course_materials m
@@ -321,7 +334,11 @@ materialRoutes.get('/api/materials/counts', async (c) => {
         entry.total += row.c;
         byCode.set(code, entry);
     }
-    return c.json({ courses: [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code)) });
+    const payload = { courses: [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code)) };
+    try {
+        await c.env.PAPERS?.put(COUNTS_CACHE_KEY, JSON.stringify(payload), { expirationTtl: 3600 });
+    } catch { /* next load refills */ }
+    return c.json(payload);
 });
 
 // GET /api/materials/recents -> latest 10 opened, signed-in only.
@@ -564,6 +581,7 @@ materialRoutes.delete('/api/material-posts/:id', async (c) => {
         await c.env.gpa_db.prepare('UPDATE course_materials SET post_id = NULL WHERE post_id = ?').bind(id).run();
     }
     await c.env.gpa_db.prepare('DELETE FROM material_posts WHERE id = ?').bind(id).run();
+    await clearCountsCache(c.env);
     return c.json({ ok: true });
 });
 
@@ -689,6 +707,7 @@ materialRoutes.post('/api/materials', async (c) => {
         const work = runConversion(c.env, insertedId);
         try { c.executionCtx.waitUntil(work); } catch { void work; }
     }
+    await clearCountsCache(c.env);
     const row = await findMaterial(c.env, insertedId);
     return c.json({ material: row ? summary(row) : null }, 201);
 });
@@ -831,6 +850,7 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
             try { c.executionCtx.waitUntil(work); } catch { void work; }
         }
     }
+    await clearCountsCache(c.env);
     const row = await findMaterial(c.env, id);
     return c.json({ material: row ? summary(row) : null });
 });
@@ -867,6 +887,7 @@ materialRoutes.delete('/api/materials/:id', async (c) => {
         c.env.gpa_db.prepare('DELETE FROM conversion_attempts WHERE material_id = ?').bind(id),
         c.env.gpa_db.prepare('DELETE FROM course_materials WHERE id = ?').bind(id),
     ]);
+    await clearCountsCache(c.env);
     return c.json({ ok: true });
 });
 
