@@ -46,3 +46,22 @@ test('cards carry type counts only in the meta line, tap expands', () => {
   // No-query All list is the other courses under mine, no dupes.
   assert.match(page, /otherCourses\.map\(\(course\) => courseCard\(/);
 });
+
+test('papers list is never HTTP-cached, counts fresh after upload', () => {
+  const route = readFileSync(new URL('../src/worker/routes/papers.ts', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../src/web/lib/studentHubApi.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(route, /Cache-Control', 'public, max-age=300/);
+  assert.match(route, /Cache-Control', 'no-store'/);
+  assert.match(api, /api\/studenthub\/papers\?\$\{query\.toString\(\)\}`, \{ cache: 'no-store' \}/);
+  // Known count shows before the per-course fetch lands; the card
+  // must not flash "No papers yet" for a course with papers.
+  assert.match(page, /count > 0 \? `\$\{count\} \$\{count === 1 \? 'paper' : 'papers'\}` : 'No papers yet'/);
+  // Upload clears the per-course fetched cache.
+  assert.match(page, /setFetched\(\{\}\); onUploaded\?\.\(\)/);
+});
+
+test('All courses click loads all other courses at once', () => {
+  assert.match(page, /loadAllOtherCourses/);
+  assert.match(page, /fetchStudentHubPapers\(chunk\)/);
+  assert.match(page, /if \(!showAll\) loadAllOtherCourses\(\);/);
+});

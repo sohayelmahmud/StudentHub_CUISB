@@ -154,7 +154,6 @@ test('cache: public GETs keep public cache, private stays no-store', async () =>
     '/api/preset-courses',
     '/api/studenthub/availability',
     '/api/studenthub/exams?program=BCS&semester=2&section=2B',
-    '/api/studenthub/papers?codes=CSC241',
     '/api/studenthub/papers/1/file',
   ]) {
     const res = await req(env, null, path);
@@ -166,6 +165,7 @@ test('cache: public GETs keep public cache, private stays no-store', async () =>
     '/api/studenthub/schedule?program=BCS&semester=2&section=2B',
     '/api/export',
     '/api/auth/me',
+    '/api/studenthub/papers?codes=CSC241',
     '/api/studenthub/papers/saved',
     '/api/studenthub/tasks',
   ]) {

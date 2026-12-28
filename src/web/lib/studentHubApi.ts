@@ -958,10 +958,10 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHub
   const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams({ codes: codes.join(',') });
   try {
-    let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+    let response = await fetch(`/api/studenthub/papers?${query.toString()}`, { cache: 'no-store' });
     if (response.status >= 500) {
       await new Promise((resolve) => setTimeout(resolve, 800));
-      response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+      response = await fetch(`/api/studenthub/papers?${query.toString()}`, { cache: 'no-store' });
     }
     const result = await parseJsonResponse<{
       papers?: StudentHubPaper[];

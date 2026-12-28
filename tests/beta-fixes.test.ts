@@ -89,7 +89,7 @@ test('custom error pages cover 404 403 500 offline maintenance', () => {
   const page = read('src/web/pages/ErrorPage.tsx');
   const worker = read('src/worker/index.ts');
   for (const kind of ['404', '403', '500', 'offline', 'maintenance']) assert.match(page, new RegExp(kind));
-  assert.match(app, /path="\*" element=\{<ErrorPage kind="404"/);
+  assert.match(app, /path="\*" element=\{<Navigate to="\/" replace/);
   assert.match(worker, /app\.all\('\/api\/\*'.*Not found.*404/);
   assert.match(worker, /MAINTENANCE_MODE/);
 });

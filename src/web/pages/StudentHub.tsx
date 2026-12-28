@@ -1,8 +1,7 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
-import ErrorPage from '@/pages/ErrorPage';
 import { weekdayOfDate } from '@shared/makeup';
 import { diffDays, pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
@@ -1496,7 +1495,7 @@ export default function StudentHub({
       setIsOwner(status.isOwner);
     }
   };
-  if (invalidRoute) return <ErrorPage kind="404" />;
+  if (invalidRoute) return <Navigate to="/" replace />;
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${activeTab === 'Gpa' || activeTab === 'Target' || activeTab === 'Attendance' || activeTab === 'Notes' ? 'desktop-wide' : ''} ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' || activeTab === 'Feed' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
