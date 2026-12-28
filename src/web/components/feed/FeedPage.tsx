@@ -257,7 +257,9 @@ export default function FeedPage({
               title: entry.title,
               sizeBytes: entry.sizeBytes,
             }))}
-            canBookmark={false}
+            canBookmark={canBookmark}
+        bookmarked={bookmarks.includes(openMaterial.id)}
+        onToggleBookmark={() => { const on = applyMaterialBookmarkToggle(openMaterial.id, userId, bookmarks.includes(openMaterial.id)); setBookmarks(loadMaterialBookmarks(userId)); return on; }}
             userId={userId}
             fileUrl={materialFileUrl(openMaterial)}
             title={`${openMaterial.courseCode} · ${openMaterial.title}`}

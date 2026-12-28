@@ -20,6 +20,8 @@ export default function PaperViewer({
   backLabel = 'Back to past papers',
   onEdit,
   onDelete,
+  bookmarked: bookmarkedOverride,
+  onToggleBookmark,
 }: {
   paper: StudentHubPaper;
   set: StudentHubPaper[];
@@ -36,9 +38,12 @@ export default function PaperViewer({
   // Owner only: callers pass these only for the owner.
   onEdit?: (title: string) => Promise<void>;
   onDelete?: () => Promise<void>;
+  // Notes/Feed materials have their own bookmark store.
+  bookmarked?: boolean;
+  onToggleBookmark?: () => boolean;
 }) {
   const index = set.findIndex((p) => p.id === paper.id);
-  const [bookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
+  const [paperBookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
   useEffect(() => { setBookmarked(loadBookmarks(userId ?? null).includes(paper.id)); }, [paper.id, userId]);
   const [toast, setToast] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -46,6 +51,7 @@ export default function PaperViewer({
   const [editTitle, setEditTitle] = useState(paper.title ?? '');
   const [busy, setBusy] = useState(false);
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
+  const bookmarked = bookmarkedOverride ?? paperBookmarked;
   const fileUrl = fileUrlOverride ?? `/api/studenthub/papers/${paper.id}/file`;
   const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -200,13 +206,13 @@ export default function PaperViewer({
             type="button"
             aria-label="Bookmark paper"
             onClick={() => {
-              const on = applyBookmarkToggle(paper.id, canBookmark ? (userId ?? null) : null, bookmarked);
+              const on = onToggleBookmark ? onToggleBookmark() : applyBookmarkToggle(paper.id, canBookmark ? (userId ?? null) : null, bookmarked);
               setBookmarked(on);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`} style={{minHeight:36,minWidth:36}}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`} style={{minHeight:36,minWidth:36}}
           >
-            <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
+            <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} />
           </button>
         )}
         <button
@@ -256,7 +262,7 @@ export default function PaperViewer({
                 onClick={zoomOut}
                 disabled={zoom <= 0.75}
                 aria-label="Zoom out"
-                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 −
               </button>
@@ -264,7 +270,7 @@ export default function PaperViewer({
                 type="button"
                 onClick={resetZoom}
                 title="Reset zoom"
-                className="!h-9 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
+                className="!h-7 !min-h-0 min-w-[40px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -273,7 +279,7 @@ export default function PaperViewer({
                 onClick={zoomIn}
                 disabled={zoom >= 2.5}
                 aria-label="Zoom in"
-                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 +
               </button>
@@ -330,13 +336,13 @@ export default function PaperViewer({
 
       {set.length > 1 && index >= 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+16px)] z-10 flex justify-center px-4">
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#e4e6e1] bg-white/90 p-1 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
+          <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 p-0.5 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
             <button
               type="button"
               disabled={index === 0}
               onClick={() => onNavigate(set[index - 1])}
               aria-label="Previous paper"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
             >
               <Icon name="chevron" className="h-4 w-4 rotate-180" />
             </button>
@@ -348,7 +354,7 @@ export default function PaperViewer({
               disabled={index === set.length - 1}
               onClick={() => onNavigate(set[index + 1])}
               aria-label="Next paper"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
             >
               <Icon name="chevron" className="h-4 w-4" />
             </button>
