@@ -3,6 +3,7 @@ import type { AppContext, Env } from '../types';
 import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import {
     loadStorageSettings, maybeWarmCache, shouldCache, writeCacheCopy,
 } from '../storageSettings.ts';
@@ -71,8 +72,14 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
         { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
     try {
         const all = await c.env.gpa_db
-            .prepare('SELECT course_code, COUNT(*) AS n FROM papers GROUP BY course_code ORDER BY course_code')
-            .all<{ course_code: string; n: number }>();
+            .prepare(`SELECT p.course_code, COUNT(*) AS n, MAX(pr.name) AS course_name
+                      FROM papers p LEFT JOIN preset_courses pr
+                        ON UPPER(pr.code) = UPPER(p.course_code)
+                      GROUP BY course_code ORDER BY p.course_code`)
+            .all<{ course_code: string; n: number; course_name: string | null }>()
+            .catch(() => c.env.gpa_db
+                .prepare('SELECT course_code, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code ORDER BY course_code')
+                .all<{ course_code: string; n: number; course_name: string | null }>());
         let papers: unknown[] = [];
         if (codes.length > 0) {
             const marks = codes.map(() => '?').join(',');
@@ -100,7 +107,14 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
         c.header('Cache-Control', 'no-store');
         return c.json({
             papers,
-            allCourses: all.results.map((r) => ({ courseCode: r.course_code, count: r.n })),
+            allCourses: all.results.map((r) => ({
+                courseCode: r.course_code, count: r.n,
+                // Preset catalogue first (DSC300 lives there, not in
+                // the hardcoded list), hardcoded as fallback.
+                courseName: r.course_name
+                    ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
+                    ?? null,
+            })),
         });
     } catch {
         return c.json({ papers: [], allCourses: [] });
@@ -332,11 +346,39 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
     const form = await c.req.formData();
     const files = form.getAll('files').filter((f): f is File => f instanceof File);
     if (files.length === 0) return c.json({ error: 'No files' }, 400);
+    // Upload form (Jim, 28 Dec 2026): course/season/year/type/extra
+    // chosen in the form build the same CODE-TERM-TYPE[-Extra] name
+    // the filename path uses — DB row and B2 key shape unchanged.
+    // No metadata fields = old filename batch (bulk/MCP) untouched.
+    const formCode = String(form.get('courseCode') ?? '').trim().toUpperCase();
+    let formMeta: { code: string; term: string; type: string; title: string | null } | null = null;
+    if (formCode) {
+        const season = String(form.get('season') ?? '').trim().toUpperCase();
+        const year = String(form.get('year') ?? '').trim();
+        const typeRaw = String(form.get('type') ?? '').trim();
+        const extra = String(form.get('extra') ?? '').trim();
+        const extraText = String(form.get('extraText') ?? '').trim().replace(/[^A-Za-z0-9]+/g, '');
+        const quizNo = String(form.get('quizNo') ?? '').trim();
+        const type = ['Mid', 'Final', 'Quiz'].find((t) => t.toLowerCase() === typeRaw.toLowerCase());
+        if (!codePattern.test(formCode) || !['FA', 'SP'].includes(season)
+            || !/^\d{4}$/.test(year) || !type
+            || (extra && !['Solved', 'Lab'].includes(extra))
+            || (quizNo && !/^\d{1,2}$/.test(quizNo))) {
+            return c.json({ error: 'Pick a course, Fall/Spring, a 4-digit year and Mid/Final/Quiz.' }, 400);
+        }
+        const titleParts = [extra, extraText].filter(Boolean);
+        formMeta = {
+            code: formCode, term: `${season}${year.slice(2)}`, type,
+            title: type === 'Quiz' && quizNo
+                ? [`Q${quizNo}`, ...titleParts].join('-')
+                : titleParts.join('-') || null,
+        };
+    }
     const settings = await loadStorageSettings(c.env.gpa_db);
     const results: { file: string; ok: boolean; message: string }[] = [];
     for (const file of files) {
-        const m = file.name.match(uploadPattern);
-        if (!m) {
+        const m = formMeta ? null : file.name.match(uploadPattern);
+        if (!formMeta && !m) {
             results.push({ file: file.name, ok: false, message: 'Name must be CODE-TERM-TYPE.pdf' });
             continue;
         }
@@ -344,12 +386,13 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             results.push({ file: file.name, ok: false, message: `Over ${settings.b2MaxUploadMb} MB limit` });
             continue;
         }
-        const code = m[1].toUpperCase();
-        const term = m[2].toUpperCase();
-        let type = m[3][0].toUpperCase() + m[3].slice(1).toLowerCase();
-        let title: string | null = m[4] ? m[4][0].toUpperCase() + m[4].slice(1).toLowerCase() : null;
+        const code = formMeta?.code ?? m![1].toUpperCase();
+        const term = formMeta?.term ?? m![2].toUpperCase();
+        let type = formMeta?.type ?? (m![3][0].toUpperCase() + m![3].slice(1).toLowerCase());
+        let title: string | null = formMeta ? formMeta.title
+            : m![4] ? m![4][0].toUpperCase() + m![4].slice(1).toLowerCase() : null;
         const quiz = type.match(/^Quiz(\d)$/);
-        if (quiz) { title = `Q${quiz[1]}`; type = 'Quiz'; }
+        if (quiz && !formMeta) { title = `Q${quiz[1]}`; type = 'Quiz'; }
         const key = `${code}/${term}-${type}${title ? '-' + title.replace(/\s+/g, '') : ''}`;
         const existing = await c.env.gpa_db
             .prepare('SELECT id, storage_provider, storage_key FROM papers WHERE file_key = ?')
