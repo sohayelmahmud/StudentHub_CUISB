@@ -291,7 +291,8 @@ export default function App() {
       <Route path="/500" element={<ErrorPage kind="500" />} />
       <Route path="/offline" element={<Navigate to="/" replace />} />
       <Route path="/maintenance" element={<ErrorPage kind="maintenance" />} />
-      <Route path="*" element={<ErrorPage kind="404" />} />
+      {/* Unknown route lands on Home (Jim, 28 Dec 2026), no 404 page. */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
     </>
   );

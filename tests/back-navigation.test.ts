@@ -234,7 +234,7 @@ test('unknown settings value is a bad link, not Profile', () => {
   assert.equal(hasInvalidSettingsSearch('?tab=you&settings=about'), false);
   assert.equal(hasInvalidSettingsSearch('?tab=you'), false);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
-  assert.match(hub, /if \(invalidRoute\) return <ErrorPage kind="404" \/>;/);
+  assert.match(hub, /if \(invalidRoute\) return <Navigate to="\/" replace \/>;/);
 });
 
 test("What's new back label matches where it was opened from", () => {

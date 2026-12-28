@@ -420,11 +420,11 @@ test('[R4-FAIL] SW update: reload deferred while a form is dirty/unsaved', () =>
 // 5. Error pages + signup consent
 // ---------------------------------------------------------------------------
 
-test('[R4-FAIL] error pages: unknown route shows a not-found page, render errors show a recovery page', () => {
+test('[R4-FAIL] error pages: unknown route lands on Home, render errors show a recovery page', () => {
   const appTsx = read('src/web/App.tsx');
   const web = readTree('src/web');
-  assert.doesNotMatch(appTsx, /path="\*"\s+element=\{<Navigate/,
-    'catch-all route silently redirects home instead of a 404 page');
+  assert.match(appTsx, /path="\*"\s+element=\{<Navigate to="\/" replace/,
+    'catch-all route does not land on Home (Jim, 28 Dec 2026)');
   assert.match(web, /404|not found|page (?:doesn'?t|does not) exist/i,
     'no not-found copy anywhere');
   assert.match(web, /ErrorBoundary|componentDidCatch|getDerivedStateFromError/,

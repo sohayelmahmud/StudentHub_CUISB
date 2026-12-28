@@ -62,6 +62,6 @@ test('papers list is never HTTP-cached, counts fresh after upload', () => {
 
 test('All courses click loads all other courses at once', () => {
   assert.match(page, /loadAllOtherCourses/);
-  assert.match(page, /fetchStudentHubPapers\(codes\)/);
+  assert.match(page, /fetchStudentHubPapers\(chunk\)/);
   assert.match(page, /if \(!showAll\) loadAllOtherCourses\(\);/);
 });
