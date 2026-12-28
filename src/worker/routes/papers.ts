@@ -463,6 +463,19 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
     return c.json({ results });
 });
 
+// PATCH /api/admin/papers/:id — owner only, extra title only.
+paperRoutes.patch('/api/admin/papers/:id', async (c) => {
+    if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensurePapersSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const body = await c.req.json().catch(() => ({})) as { title?: unknown };
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const result = await c.env.gpa_db.prepare('UPDATE papers SET title = ? WHERE id = ?').bind(title || null, id).run();
+    if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
+    return c.json({ ok: true, title: title || null });
+});
+
 // DELETE /api/admin/papers/:id — owner only. Durable copy first
 // (B2 object, or the KV file for an old paper; a failure keeps
 // the row so the owner can retry, same rule as materials), then

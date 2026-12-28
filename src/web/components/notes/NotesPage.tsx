@@ -18,7 +18,7 @@ import {
   rememberRecentMaterial,
   saveCachedMaterials, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
-  setSavedMaterial, type MaterialCourseCounts,
+  setSavedMaterial, deleteMaterial, updateMaterial, type MaterialCourseCounts,
 } from './materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -297,6 +297,8 @@ export default function NotesPage({
             setOpenMaterial(next);
           }
         }}
+        onEdit={canManage ? async (title) => { const saved = await updateMaterial(openMaterial.id, {title, details: openMaterial.details ?? '', label: openMaterial.label ?? '', linkUrl: openMaterial.linkUrl ?? ''}); setOpenMaterial(saved); } : undefined}
+        onDelete={canManage ? async () => { await deleteMaterial(openMaterial.id); closeViewer(); } : undefined}
         onBack={closeViewer}
       />
     </Suspense>

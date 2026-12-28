@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
+import PopupMenu from '../shared/PopupMenu';
+import { confirmDialog } from '../shared/ConfirmDialog';
 import { applyBookmarkToggle, loadBookmarks, rememberPageCount } from './paperStore';
 
 // Renders PDF pages directly (pdf.js) — an <iframe> on Android Chrome
@@ -16,6 +18,8 @@ export default function PaperViewer({
   title: titleOverride,
   downloadName,
   backLabel = 'Back to past papers',
+  onEdit,
+  onDelete,
 }: {
   paper: StudentHubPaper;
   set: StudentHubPaper[];
@@ -29,11 +33,18 @@ export default function PaperViewer({
   title?: string;
   downloadName?: string;
   backLabel?: string;
+  // Owner only: callers pass these only for the owner.
+  onEdit?: (title: string) => Promise<void>;
+  onDelete?: () => Promise<void>;
 }) {
   const index = set.findIndex((p) => p.id === paper.id);
   const [bookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
   useEffect(() => { setBookmarked(loadBookmarks(userId ?? null).includes(paper.id)); }, [paper.id, userId]);
   const [toast, setToast] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(paper.title ?? '');
+  const [busy, setBusy] = useState(false);
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const fileUrl = fileUrlOverride ?? `/api/studenthub/papers/${paper.id}/file`;
   const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
@@ -174,14 +185,14 @@ export default function PaperViewer({
 
   return (
     <div className="paper-viewer fixed inset-y-0 left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 flex-col bg-[#eceee9]">
-      <header className="flex items-center gap-2 border-b border-[#e7e8e3] bg-white px-3 py-2 pt-[calc(env(safe-area-inset-top)+8px)]">
+      <header className="relative flex items-center gap-1 border-b border-[#e7e8e3] bg-white px-2 py-1 pt-[calc(env(safe-area-inset-top)+4px)]">
         <button
           type="button"
           onClick={onBack}
           aria-label={backLabel}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="back" className="h-5 w-5" />
+          <Icon name="back" className="h-[18px] w-[18px]" />
         </button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{title}</h1>
         {canBookmark && (
@@ -193,7 +204,7 @@ export default function PaperViewer({
               setBookmarked(on);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`} style={{minHeight:36,minWidth:36}}
           >
             <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
           </button>
@@ -202,23 +213,43 @@ export default function PaperViewer({
           type="button"
           onClick={share}
           aria-label="Share paper"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="share" className="h-5 w-5" />
+          <Icon name="share" className="h-[18px] w-[18px]" />
         </button>
         <a
           href={fileUrl}
           download={downloadName ?? `${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
           aria-label={downloadName ? "Download PDF" : "Download paper"}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="download" className="h-5 w-5" />
+          <Icon name="download" className="h-[18px] w-[18px]" />
         </a>
+        {(onEdit || onDelete) && (
+          <span className="relative shrink-0">
+            <button type="button" aria-label="More options" onClick={() => setMenuOpen((v) => !v)}
+              className="flex h-9 w-9 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}>
+              <Icon name="more" className="h-[18px] w-[18px] rotate-90" />
+            </button>
+            {menuOpen && (
+              <PopupMenu onClose={() => setMenuOpen(false)}>
+                {onEdit && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#344054]" style={{minHeight:0}}
+                  onClick={() => { setMenuOpen(false); setEditTitle(paper.title ?? ''); setEditing(true); }}>
+                  <Icon name="pencil" className="h-[18px] w-[18px] shrink-0" /> Edit
+                </button>}
+                {onDelete && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600" style={{minHeight:0}}
+                  onClick={async () => { setMenuOpen(false); if (await confirmDialog('Delete this?', {danger:true, confirmLabel:'Delete'})) { setBusy(true); try { await onDelete(); } catch { showToast('Could not delete. Try again.'); } finally { setBusy(false); } } }}>
+                  <Icon name="trash" className="h-[18px] w-[18px] shrink-0" /> Delete
+                </button>}
+              </PopupMenu>
+            )}
+          </span>
+        )}
       </header>
 
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto py-2 pb-20">
         {status === 'ready' && (
-          <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+64px)] right-4 z-20 flex justify-end">
+          <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+52px)] right-4 z-20 flex justify-end">
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 px-1 py-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.12)] backdrop-blur-md">
               <button
                 type="button"
@@ -325,6 +356,19 @@ export default function PaperViewer({
         </div>
       )}
 
+      {editing && onEdit && (
+        <div className="absolute inset-x-0 bottom-0 z-30 rounded-t-3xl bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl">
+          <label className="text-sm font-bold text-[#172235]">Title
+            <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus
+              className="mt-2 w-full rounded-xl border border-[#d0d5dd] px-3 py-2.5 text-sm font-normal outline-none" />
+          </label>
+          <div className="mt-4 flex justify-end gap-5">
+            <button type="button" className="text-sm font-bold text-red-600" style={{minHeight:0}} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" disabled={busy} className="text-sm font-bold text-[#16336d]" style={{minHeight:0}}
+              onClick={async () => { setBusy(true); try { await onEdit(editTitle.trim()); setEditing(false); showToast('Saved'); } catch { showToast('Could not save. Try again.'); } finally { setBusy(false); } }}>Save</button>
+          </div>
+        </div>
+      )}
       {toast && (
         <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">
           {toast}
