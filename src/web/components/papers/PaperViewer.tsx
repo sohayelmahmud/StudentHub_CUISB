@@ -185,7 +185,7 @@ export default function PaperViewer({
 
   return (
     <div className="paper-viewer fixed inset-y-0 left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 flex-col bg-[#eceee9]">
-      <header className="relative flex items-center gap-1 border-b border-[#e7e8e3] bg-white px-2 py-1 pt-[calc(env(safe-area-inset-top)+4px)]">
+      <header className="relative z-30 flex items-center gap-1 border-b border-[#e7e8e3] bg-white px-2 py-1 pt-[calc(env(safe-area-inset-top)+4px)]">
         <button
           type="button"
           onClick={onBack}

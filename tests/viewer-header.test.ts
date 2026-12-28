@@ -7,6 +7,7 @@ describe('viewer header', () => {
     assert.match(viewer, /py-1 pt-/);
     assert.doesNotMatch(viewer, /h-11 w-11 shrink-0 items-center justify-center rounded-\[10px\] border/);
     assert.match(viewer, /rotate-90/);
+    assert.match(viewer, /<header className="relative z-30/);
     assert.match(viewer, /onEdit && <button/);
     assert.match(viewer, /text-red-600/);
   });
