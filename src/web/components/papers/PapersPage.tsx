@@ -267,7 +267,7 @@ function CourseCard({
             {name ? <span> · {name}</span> : null}
           </span>
           <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
-            {typeCounts.length ? typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ') : count === undefined ? 'Tap to view papers' : 'No papers yet'}
+            {typeCounts.length ? typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ') : count === undefined ? 'Tap to view papers' : count > 0 ? `${count} ${count === 1 ? 'paper' : 'papers'}` : 'No papers yet'}
           </span>
         </span>
         <Icon name="chevron" className={`h-4 w-4 shrink-0 transition ${expanded ? 'rotate-90 text-white' : 'text-[#98a2b3]'}`} />
@@ -335,7 +335,7 @@ export default function PapersPage({
       const ok = data.results?.filter((r) => r.ok).length ?? 0;
       const bad = data.results?.filter((r) => !r.ok) ?? [];
       setUploadMsg(`${ok} uploaded${bad.length ? ` · skipped: ${bad.map((b) => `${b.file} (${b.message})`).join(', ')}` : ''}`);
-      if (ok > 0) onUploaded?.();
+      if (ok > 0) { setFetched({}); onUploaded?.(); }
     } catch (e) {
       setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
     } finally {
@@ -454,6 +454,26 @@ export default function PapersPage({
     ? papers.filter((p) => p.courseCode === code).length
     : allCourses.find((c) => c.courseCode === code)?.count ?? 0;
 
+  // All courses on: load every other course's papers in one
+  // request so counts/type counts are real at once, not fetched
+  // card by card on expand (Jim, 28 Dec 2026).
+  const loadAllOtherCourses = () => {
+    const codes = otherCourses.map((c) => c.courseCode);
+    if (codes.length === 0) return;
+    // Server caps codes at 30 per request; chunk so no course
+    // is silently left unloaded.
+    for (let i = 0; i < codes.length; i += 30) {
+      const chunk = codes.slice(i, i + 30);
+      void fetchStudentHubPapers(chunk)
+        .then((r) => setFetched((prev) => {
+          const next = { ...prev };
+          for (const code of chunk) next[code] = r.papers.filter((paper) => paper.courseCode === code);
+          return next;
+        }))
+        .catch(() => {});
+    }
+  };
+
   const toggle = (code: string) => {
     if (expanded === code) {
       setExpanded(null);
@@ -564,6 +584,7 @@ export default function PapersPage({
                 aria-checked={showAll}
                 aria-label="All courses"
                 onClick={() => {
+                  if (!showAll) loadAllOtherCourses();
                   setShowAll((prev) => !prev);
                   setCourseQuery('');
                 }}

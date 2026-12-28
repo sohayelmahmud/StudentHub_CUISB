@@ -93,9 +93,11 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
                 sizeBytes: r.size_bytes,
             }));
         }
-        // Public catalogue data. Saved papers (below) are personal
-        // and stay no-store via the security middleware.
-        c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
+        // No HTTP cache: an upload must show in counts at once
+        // (Jim, 28 Dec 2026 — max-age=300 kept counts stale for
+        // minutes after upload). Offline copy is the client's
+        // own localStorage cache, refreshed on every load.
+        c.header('Cache-Control', 'no-store');
         return c.json({
             papers,
             allCourses: all.results.map((r) => ({ courseCode: r.course_code, count: r.n })),
