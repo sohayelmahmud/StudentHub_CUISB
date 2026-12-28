@@ -6,6 +6,7 @@ import {
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
 import ExpandableSearch from '../shared/ExpandableSearch';
+import CourseSearchPicker from '../shared/CourseSearchPicker';
 import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
@@ -321,6 +322,17 @@ export default function PapersPage({
   // Staged only (Jim, 27 Dec 2026): selecting shows the files,
   // nothing uploads until the final Upload click.
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  // Upload form (Jim, 28 Dec 2026): pick course/season/year/type/
+  // extra instead of renaming the file; bulk-by-filename stays.
+  const [showForm, setShowForm] = useState(false);
+  const [formCourse, setFormCourse] = useState('');
+  const [formCourseName, setFormCourseName] = useState('');
+  const [formSeason, setFormSeason] = useState<'FA' | 'SP'>('FA');
+  const [formYear, setFormYear] = useState(String(new Date().getFullYear()));
+  const [formType, setFormType] = useState<'Mid' | 'Final' | 'Quiz'>('Final');
+  const [formQuizNo, setFormQuizNo] = useState('');
+  const [formExtra, setFormExtra] = useState<'' | 'Solved' | 'Lab'>('');
+  const [formExtraText, setFormExtraText] = useState('');
   const handleFiles = async () => {
     const files = stagedFiles;
     if (files.length === 0) return;
@@ -329,13 +341,22 @@ export default function PapersPage({
     try {
       const form = new FormData();
       for (const file of files) form.append('files', file);
+      if (showForm) {
+        form.append('courseCode', formCourse);
+        form.append('season', formSeason);
+        form.append('year', formYear);
+        form.append('type', formType);
+        if (formType === 'Quiz' && formQuizNo) form.append('quizNo', formQuizNo);
+        if (formExtra) form.append('extra', formExtra);
+        if (formExtraText.trim()) form.append('extraText', formExtraText.trim());
+      }
       const res = await fetch('/api/admin/papers/upload', { method: 'POST', body: form });
       const data = await res.json().catch(() => ({})) as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? `Upload failed (HTTP ${res.status}).`);
       const ok = data.results?.filter((r) => r.ok).length ?? 0;
       const bad = data.results?.filter((r) => !r.ok) ?? [];
       setUploadMsg(`${ok} uploaded${bad.length ? ` · skipped: ${bad.map((b) => `${b.file} (${b.message})`).join(', ')}` : ''}`);
-      if (ok > 0) { setFetched({}); onUploaded?.(); }
+      if (ok > 0) { setFetched({}); setShowForm(false); onUploaded?.(); }
     } catch (e) {
       setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
     } finally {
@@ -353,7 +374,9 @@ export default function PapersPage({
     input.addEventListener('cancel', onCancel);
     return () => input.removeEventListener('cancel', onCancel);
   }, [isAdmin]);
-  const openPicker = () => {
+  const openPicker = () => { setShowForm(true); setUploadMsg(''); };
+  const openBulkPicker = () => {
+    setShowForm(false);
     setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).');
     fileInputRef.current?.click();
   };
@@ -445,7 +468,7 @@ export default function PapersPage({
       CUI_BCS_COURSES,
       otherCourses.map((c) => ({
         code: c.courseCode,
-        name: CUI_BCS_COURSES.find((x) => x.code === c.courseCode)?.name ?? c.courseCode,
+        name: c.courseName ?? CUI_BCS_COURSES.find((x) => x.code === c.courseCode)?.name ?? c.courseCode,
       })),
       courseQuery,
     )
@@ -524,12 +547,11 @@ export default function PapersPage({
           {isAdmin && (
             <>
               <input ref={fileInputRef} id="papers-upload-input" type="file" accept="application/pdf" multiple className="peer sr-only"
-                onChange={(e) => { setStagedFiles(e.target.files ? [...e.target.files] : []); setUploadMsg(''); }} />
-              <label htmlFor="papers-upload-input" aria-disabled={uploading}
-                onClick={() => { if (!uploading) setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).'); }}
-                className={`cursor-pointer shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:ring-2 peer-focus-visible:ring-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+                onChange={(e) => { const picked = e.target.files ? [...e.target.files] : []; setStagedFiles(showForm ? picked.slice(0, 1) : picked); setUploadMsg(''); }} />
+              <button type="button" disabled={uploading} onClick={openPicker}
+                className="shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60" style={{ minHeight: 0 }}>
                 {uploading ? 'Uploading…' : 'Upload'}
-              </label>
+              </button>
             </>
           )}
         </div>
@@ -537,13 +559,60 @@ export default function PapersPage({
       </header>
       {toast && <p className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
+      {isAdmin && showForm && (
+        <div className="mb-3 space-y-2.5 rounded-xl border border-[#dce4f2] bg-white px-3 py-3">
+          <CourseSearchPicker value={formCourse} valueName={formCourseName}
+            onChange={(code, name) => { setFormCourse(code); setFormCourseName(name); }} />
+          <div className="flex gap-1 rounded-full bg-[#eef0ec] p-1">
+            {(['FA', 'SP'] as const).map((season) => (
+              <button key={season} type="button" onClick={() => setFormSeason(season)}
+                className={`flex-1 rounded-full px-2 py-1.5 text-xs font-semibold ${formSeason === season ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
+                {season === 'FA' ? 'Fall' : 'Spring'}
+              </button>
+            ))}
+            <input value={formYear} onChange={(e) => setFormYear(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+              inputMode="numeric" aria-label="Year" placeholder="Year"
+              className="w-20 rounded-full bg-white px-3 py-1.5 text-center text-xs font-semibold text-[#172235] outline-none" style={{ minHeight: 0 }} />
+          </div>
+          <div className="flex gap-1 rounded-full bg-[#eef0ec] p-1">
+            {(['Mid', 'Final', 'Quiz'] as const).map((type) => (
+              <button key={type} type="button" onClick={() => setFormType(type)}
+                className={`flex-1 rounded-full px-2 py-1.5 text-xs font-semibold ${formType === type ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>{type}</button>
+            ))}
+            {formType === 'Quiz' && (
+              <input value={formQuizNo} onChange={(e) => setFormQuizNo(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+                inputMode="numeric" aria-label="Quiz number" placeholder="No."
+                className="w-16 rounded-full bg-white px-3 py-1.5 text-center text-xs font-semibold text-[#172235] outline-none" style={{ minHeight: 0 }} />
+            )}
+          </div>
+          <div className="flex gap-1 rounded-full bg-[#eef0ec] p-1">
+            {([['', 'Extra: none'], ['Solved', 'Solved'], ['Lab', 'Lab']] as const).map(([extra, label]) => (
+              <button key={label} type="button" onClick={() => setFormExtra(extra)}
+                className={`flex-1 rounded-full px-2 py-1.5 text-xs font-semibold ${formExtra === extra ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>{label}</button>
+            ))}
+          </div>
+          <input value={formExtraText} onChange={(e) => setFormExtraText(e.target.value)}
+            aria-label="Extra title, e.g. teacher name" placeholder="Extra title (teacher name, optional)"
+            className="w-full rounded-xl border border-[#dce4f2] px-3 py-2 text-sm text-[#172235] outline-none" style={{ minHeight: 0 }} />
+          <div className="flex items-center gap-2">
+            <label htmlFor="papers-upload-input"
+              className="cursor-pointer rounded-full bg-[#e8edf7] px-4 py-2 text-xs font-bold text-[#16336d]">
+              {stagedFiles.length ? 'Change PDF' : 'Choose PDF'}
+            </label>
+            <button type="button" onClick={() => { setShowForm(false); setStagedFiles([]); }}
+              className="rounded-full px-3 py-2 text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            <button type="button" onClick={openBulkPicker}
+              className="ml-auto text-xs font-semibold text-[#667085]" style={{ minHeight: 0 }}>Bulk by filename</button>
+          </div>
+        </div>
+      )}
       {stagedFiles.length > 0 && (
         <div className="mb-3 rounded-xl border border-[#dce4f2] bg-white px-3 py-2.5">
           {stagedFiles.map((f) => (
             <p key={f.name} className="truncate text-xs font-semibold text-[#344054]">{f.name}</p>
           ))}
           <div className="mt-2 flex gap-2">
-            <button type="button" disabled={uploading} onClick={() => void handleFiles()}
+            <button type="button" disabled={uploading || (showForm && (!formCourse || formYear.length !== 4))} onClick={() => void handleFiles()}
               className="rounded-full bg-[#16336d] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" style={{ minHeight: 0 }}>
               {uploading ? 'Uploading…' : `Upload ${stagedFiles.length} ${stagedFiles.length === 1 ? 'file' : 'files'}`}
             </button>
@@ -607,7 +676,7 @@ export default function PapersPage({
               <div className={`space-y-2 ${myWithPapers.length > 0 ? 'mt-2' : ''}`}>
                 {otherCourses.map((course) => courseCard(
                   course.courseCode,
-                  CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name,
+                  course.courseName ?? CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name,
                   false,
                 ))}
               </div>

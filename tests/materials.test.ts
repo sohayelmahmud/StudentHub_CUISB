@@ -270,7 +270,7 @@ test('owner uploads to B2 then DB; guest and non-owner are denied writes', async
     const fileRes = await req(env, null, `/api/materials/${material.id}/file`);
     assert.equal(fileRes.status, 200);
     assert.equal(fileRes.headers.get('Content-Type'), 'application/pdf');
-    assert.match(fileRes.headers.get('Content-Disposition'), /inline/);
+    assert.match(fileRes.headers.get('Content-Disposition'), /filename\*=UTF-8''Lecture%2017%20%E2%80%94%20Abstract%20classes\.pdf/);
     assert.deepEqual(new Uint8Array(await fileRes.arrayBuffer()), PDF);
 
     // Range passthrough to B2.

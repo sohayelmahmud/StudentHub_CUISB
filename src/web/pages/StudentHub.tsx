@@ -1724,7 +1724,9 @@ export default function StudentHub({
           </Suspense>
         </GpaPageLayout>
       )}
-      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper} />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper}
+        onEdit={isOwner ? async (title) => { const r = await fetch(`/api/admin/papers/${openPaper.id}`, {method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})}); if (!r.ok) throw new Error('save'); setOpenPaper({...openPaper, title: title || null}); } : undefined}
+        onDelete={isOwner ? async () => { const r = await fetch(`/api/admin/papers/${openPaper.id}`, {method:'DELETE',credentials:'include'}); if (!r.ok) throw new Error('delete'); closePaper(); } : undefined} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}

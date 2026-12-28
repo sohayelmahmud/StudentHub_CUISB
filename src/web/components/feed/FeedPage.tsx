@@ -14,7 +14,7 @@ import {
   forgetMaterialBookmark, hasSyncedMaterialBookmarks, loadMaterialBookmarks,
   loadPendingMaterialSaved, markMaterialBookmarksSynced, materialFileUrl,
   rememberRecentMaterial, setLocalMaterialBookmarks, setPendingMaterialSaved,
-  setSavedMaterial,
+  setSavedMaterial, deleteMaterial, updateMaterial,
 } from '../notes/materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -257,7 +257,9 @@ export default function FeedPage({
               title: entry.title,
               sizeBytes: entry.sizeBytes,
             }))}
-            canBookmark={false}
+            canBookmark={canBookmark}
+        bookmarked={bookmarks.includes(openMaterial.id)}
+        onToggleBookmark={() => { const on = applyMaterialBookmarkToggle(openMaterial.id, userId, bookmarks.includes(openMaterial.id)); setBookmarks(loadMaterialBookmarks(userId)); return on; }}
             userId={userId}
             fileUrl={materialFileUrl(openMaterial)}
             title={`${openMaterial.courseCode} · ${openMaterial.title}`}
@@ -270,6 +272,8 @@ export default function FeedPage({
                 setOpenMaterial(next);
               }
             }}
+            onEdit={canManage ? async (title) => { const saved = await updateMaterial(openMaterial.id, {title, details: openMaterial.details ?? '', label: openMaterial.label ?? '', linkUrl: openMaterial.linkUrl ?? ''}); setOpenMaterial(saved); } : undefined}
+            onDelete={canManage ? async () => { await deleteMaterial(openMaterial.id); closeViewer(); } : undefined}
             onBack={closeViewer}
           />
         </Suspense>

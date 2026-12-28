@@ -947,13 +947,27 @@ function parseRange(header: string | undefined, size: number): { start: number; 
     return start <= end && start < size ? { start, end } : null;
 }
 
+
+// Download name (Jim, 28 Dec 2026): every material saves
+// under its exact title, never the row id.
+export function materialDownloadFilename(row: Pick<MaterialRow, 'kind' | 'title'>): string {
+    const clean = row.title.replace(/\.pdf$/i, '')
+        .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+    return `${clean || 'file'}.pdf`;
+}
+function disposition(row: MaterialRow): string {
+    const name = materialDownloadFilename(row);
+    const ascii = name.replace(/[^\x20-\x7e]/g, '-').replace(/"/g, '');
+    return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
 function pdfResponse(
     bytes: Uint8Array, row: MaterialRow, rangeHeader: string | undefined,
 ): Response {
-    const filename = `${row.course_id}-${row.kind}-${row.id}.pdf`;
     const headers: Record<string, string> = {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${filename}"`,
+        'Content-Disposition': disposition(row),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'public, max-age=86400',
     };
@@ -1056,7 +1070,7 @@ materialRoutes.get('/api/materials/:id/file', async (c) => {
         if (inline) await inline;
         const headers: Record<string, string> = {
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `inline; filename="${row.course_id}-${row.kind}-${row.id}.pdf"`,
+            'Content-Disposition': disposition(row),
             'Accept-Ranges': 'bytes',
             'Cache-Control': 'public, max-age=86400',
         };

@@ -57,7 +57,7 @@ test('papers list is never HTTP-cached, counts fresh after upload', () => {
   // must not flash "No papers yet" for a course with papers.
   assert.match(page, /count > 0 \? `\$\{count\} \$\{count === 1 \? 'paper' : 'papers'\}` : 'No papers yet'/);
   // Upload clears the per-course fetched cache.
-  assert.match(page, /setFetched\(\{\}\); onUploaded\?\.\(\)/);
+  assert.match(page, /setFetched\(\{\}\); setShowForm\(false\); onUploaded\?\.\(\)/);
 });
 
 test('All courses click loads all other courses at once', () => {

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
+import PopupMenu from '../shared/PopupMenu';
+import { confirmDialog } from '../shared/ConfirmDialog';
 import { applyBookmarkToggle, loadBookmarks, rememberPageCount } from './paperStore';
 
 // Renders PDF pages directly (pdf.js) — an <iframe> on Android Chrome
@@ -16,6 +18,10 @@ export default function PaperViewer({
   title: titleOverride,
   downloadName,
   backLabel = 'Back to past papers',
+  onEdit,
+  onDelete,
+  bookmarked: bookmarkedOverride,
+  onToggleBookmark,
 }: {
   paper: StudentHubPaper;
   set: StudentHubPaper[];
@@ -29,12 +35,23 @@ export default function PaperViewer({
   title?: string;
   downloadName?: string;
   backLabel?: string;
+  // Owner only: callers pass these only for the owner.
+  onEdit?: (title: string) => Promise<void>;
+  onDelete?: () => Promise<void>;
+  // Notes/Feed materials have their own bookmark store.
+  bookmarked?: boolean;
+  onToggleBookmark?: () => boolean;
 }) {
   const index = set.findIndex((p) => p.id === paper.id);
-  const [bookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
+  const [paperBookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
   useEffect(() => { setBookmarked(loadBookmarks(userId ?? null).includes(paper.id)); }, [paper.id, userId]);
   const [toast, setToast] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(paper.title ?? '');
+  const [busy, setBusy] = useState(false);
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
+  const bookmarked = bookmarkedOverride ?? paperBookmarked;
   const fileUrl = fileUrlOverride ?? `/api/studenthub/papers/${paper.id}/file`;
   const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -174,14 +191,14 @@ export default function PaperViewer({
 
   return (
     <div className="paper-viewer fixed inset-y-0 left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 flex-col bg-[#eceee9]">
-      <header className="flex items-center gap-2 border-b border-[#e7e8e3] bg-white px-3 py-2 pt-[calc(env(safe-area-inset-top)+8px)]">
+      <header className="relative z-30 flex items-center gap-1 border-b border-[#e7e8e3] bg-white px-2 py-1 pt-[calc(env(safe-area-inset-top)+4px)]">
         <button
           type="button"
           onClick={onBack}
           aria-label={backLabel}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="back" className="h-5 w-5" />
+          <Icon name="back" className="h-[18px] w-[18px]" />
         </button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{title}</h1>
         {canBookmark && (
@@ -189,43 +206,63 @@ export default function PaperViewer({
             type="button"
             aria-label="Bookmark paper"
             onClick={() => {
-              const on = applyBookmarkToggle(paper.id, canBookmark ? (userId ?? null) : null, bookmarked);
+              const on = onToggleBookmark ? onToggleBookmark() : applyBookmarkToggle(paper.id, canBookmark ? (userId ?? null) : null, bookmarked);
               setBookmarked(on);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`} style={{minHeight:36,minWidth:36}}
           >
-            <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
+            <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} />
           </button>
         )}
         <button
           type="button"
           onClick={share}
           aria-label="Share paper"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="share" className="h-5 w-5" />
+          <Icon name="share" className="h-[18px] w-[18px]" />
         </button>
         <a
           href={fileUrl}
           download={downloadName ?? `${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
           aria-label={downloadName ? "Download PDF" : "Download paper"}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
-          <Icon name="download" className="h-5 w-5" />
+          <Icon name="download" className="h-[18px] w-[18px]" />
         </a>
+        {(onEdit || onDelete) && (
+          <span className="relative shrink-0">
+            <button type="button" aria-label="More options" onClick={() => setMenuOpen((v) => !v)}
+              className="flex h-9 w-9 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}>
+              <Icon name="more" className="h-[18px] w-[18px] rotate-90" />
+            </button>
+            {menuOpen && (
+              <PopupMenu onClose={() => setMenuOpen(false)}>
+                {onEdit && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#344054]" style={{minHeight:0}}
+                  onClick={() => { setMenuOpen(false); setEditTitle(paper.title ?? ''); setEditing(true); }}>
+                  <Icon name="pencil" className="h-[18px] w-[18px] shrink-0" /> Edit
+                </button>}
+                {onDelete && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600" style={{minHeight:0}}
+                  onClick={async () => { setMenuOpen(false); if (await confirmDialog('Delete this?', {danger:true, confirmLabel:'Delete'})) { setBusy(true); try { await onDelete(); } catch { showToast('Could not delete. Try again.'); } finally { setBusy(false); } } }}>
+                  <Icon name="trash" className="h-[18px] w-[18px] shrink-0" /> Delete
+                </button>}
+              </PopupMenu>
+            )}
+          </span>
+        )}
       </header>
 
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto py-2 pb-20">
         {status === 'ready' && (
-          <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+64px)] right-4 z-20 flex justify-end">
+          <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+52px)] right-4 z-20 flex justify-end">
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 px-1 py-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.12)] backdrop-blur-md">
               <button
                 type="button"
                 onClick={zoomOut}
                 disabled={zoom <= 0.75}
                 aria-label="Zoom out"
-                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 −
               </button>
@@ -233,7 +270,7 @@ export default function PaperViewer({
                 type="button"
                 onClick={resetZoom}
                 title="Reset zoom"
-                className="!h-9 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
+                className="!h-7 !min-h-0 min-w-[40px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -242,7 +279,7 @@ export default function PaperViewer({
                 onClick={zoomIn}
                 disabled={zoom >= 2.5}
                 aria-label="Zoom in"
-                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 +
               </button>
@@ -299,13 +336,13 @@ export default function PaperViewer({
 
       {set.length > 1 && index >= 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+16px)] z-10 flex justify-center px-4">
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#e4e6e1] bg-white/90 p-1 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
+          <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 p-0.5 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
             <button
               type="button"
               disabled={index === 0}
               onClick={() => onNavigate(set[index - 1])}
               aria-label="Previous paper"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
             >
               <Icon name="chevron" className="h-4 w-4 rotate-180" />
             </button>
@@ -317,7 +354,7 @@ export default function PaperViewer({
               disabled={index === set.length - 1}
               onClick={() => onNavigate(set[index + 1])}
               aria-label="Next paper"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
             >
               <Icon name="chevron" className="h-4 w-4" />
             </button>
@@ -325,6 +362,19 @@ export default function PaperViewer({
         </div>
       )}
 
+      {editing && onEdit && (
+        <div className="absolute inset-x-0 bottom-0 z-30 rounded-t-3xl bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl">
+          <label className="text-sm font-bold text-[#172235]">Title
+            <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus
+              className="mt-2 w-full rounded-xl border border-[#d0d5dd] px-3 py-2.5 text-sm font-normal outline-none" />
+          </label>
+          <div className="mt-4 flex justify-end gap-5">
+            <button type="button" className="text-sm font-bold text-red-600" style={{minHeight:0}} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" disabled={busy} className="text-sm font-bold text-[#16336d]" style={{minHeight:0}}
+              onClick={async () => { setBusy(true); try { await onEdit(editTitle.trim()); setEditing(false); showToast('Saved'); } catch { showToast('Could not save. Try again.'); } finally { setBusy(false); } }}>Save</button>
+          </div>
+        </div>
+      )}
       {toast && (
         <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">
           {toast}
