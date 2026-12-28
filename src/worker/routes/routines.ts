@@ -7,6 +7,7 @@ import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.
 import { canonSection } from '../../shared/crSections.ts';
 import { matchTeachers } from '../../shared/teacherMatch.ts';
 import { ensureCrTables } from '../cr.ts';
+import { getKnownPrograms } from '../utils/knownPrograms.ts';
 import {
     parseProgramSectionsCache,
     sectionCacheKey,
@@ -122,23 +123,10 @@ async function registryPrograms(db: D1Database): Promise<Array<{ code: string; s
     }
 }
 
-async function getAvailablePrograms(db: D1Database, term: string | null): Promise<string[]> {
-    const rows = await db
-        .prepare(
-            `SELECT DISTINCT program FROM (
-                SELECT program FROM routine_sections WHERE term = ?
-                UNION SELECT program FROM routine_options WHERE term = ?
-                UNION SELECT program FROM course_templates
-                UNION SELECT program FROM routine_slots
-             )
-             WHERE program IS NOT NULL AND TRIM(program) != ''
-             ORDER BY program`,
-        )
-        .bind(term, term)
-        .all<{ program: string }>();
-    const programs = new Set(rows.results.map((row) => row.program.trim().toUpperCase()));
-    for (const entry of await registryPrograms(db)) programs.add(entry.code);
-    return [...programs].sort();
+async function getAvailablePrograms(env: AppContext['Bindings'], term: string | null): Promise<string[]> {
+    // KV-cached UNION (knownPrograms.ts): this ran on every
+    // schedule/availability load and full-scanned ~1k rows.
+    return getKnownPrograms(env, term);
 }
 
 async function getAvailableSemesters(
@@ -302,8 +290,12 @@ function parsePresetAliases(value: string | null | undefined): string[] {
 async function loadRoutineOptions(
     db: D1Database,
     term: string,
+    program: string,
+    semester: number,
 ): Promise<RoutineOption[]> {
-    // Load all options for the active term across all programs and semesters from DB.
+    // Only this program/semester: loading every program's
+    // options on each schedule load burned D1 rows read
+    // (29 Dec 2026 limit).
     const rows = await db
         .prepare(
             `SELECT o.id, o.term, o.course_code,
@@ -316,10 +308,10 @@ async function loadRoutineOptions(
              FROM routine_options o
              LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
              LEFT JOIN routine_option_slots s ON s.option_id = o.id
-             WHERE o.term = ?
+             WHERE o.term = ? AND UPPER(o.program) = ? AND o.semester_no = ?
              ORDER BY o.course_code, o.section_short, s.slot_order`,
         )
-        .bind(term)
+        .bind(term, program, semester)
         .all<RoutineOptionRow>();
 
     const grouped = new Map<string, RoutineOption>();
@@ -378,30 +370,58 @@ async function resolveEffectiveTerm(db: D1Database): Promise<string> {
 // Build editor options from legacy routine_slots so Add/Edit works even
 // when no routine term has been imported. Shared (null-section) slots
 // merge into each section's option for the same course.
-async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
-    const slotRows = await db
-        .prepare(
+async function loadLegacyOptions(
+    db: D1Database,
+    program?: string,
+    semester?: number,
+): Promise<RoutineOption[]> {
+    // Filtered when the caller knows the section (schedule
+    // load): the unfiltered form full-scanned routine_slots,
+    // preset_courses and course_templates on every Home load.
+    // The unfiltered form stays for Add, which may pick an
+    // option from any program/semester.
+    const slotRows = await (program && semester
+        ? db.prepare(
+            `SELECT id, program, semester, section, course_code, day_of_week,
+                    start_time, end_time, room, teacher_name, slot_type
+             FROM routine_slots
+             WHERE UPPER(program) = ? AND semester = ?
+             ORDER BY program, semester, section, course_code, day_of_week, start_time`,
+        ).bind(program, semester)
+        : db.prepare(
             `SELECT id, program, semester, section, course_code, day_of_week,
                     start_time, end_time, room, teacher_name, slot_type
              FROM routine_slots
              ORDER BY program, semester, section, course_code, day_of_week, start_time`,
-        )
+        ))
         .all<{
             id: string;
             program: string; semester: number; section: string | null;
             course_code: string; day_of_week: string; start_time: string;
             end_time: string; room: string; teacher_name: string; slot_type: string;
         }>();
-    const presetRows = await db
-        .prepare('SELECT code, name, credits, aliases FROM preset_courses')
-        .all<{ code: string; name: string; credits: number; aliases: string | null }>();
+    const neededCodes = [...new Set(slotRows.results.map((r) => r.course_code.trim().toUpperCase()))];
+    const presetRows = program && semester
+        ? (neededCodes.length
+            ? await db.prepare(
+                `SELECT code, name, credits, aliases FROM preset_courses
+                 WHERE UPPER(code) IN (${neededCodes.map(() => '?').join(',')})`,
+            ).bind(...neededCodes).all<{ code: string; name: string; credits: number; aliases: string | null }>()
+            : { results: [] as Array<{ code: string; name: string; credits: number; aliases: string | null }> })
+        : await db
+            .prepare('SELECT code, name, credits, aliases FROM preset_courses')
+            .all<{ code: string; name: string; credits: number; aliases: string | null }>();
     const presetInfo = new Map(presetRows.results.map((row) => [
         row.code.toUpperCase(),
         { name: row.name, credits: row.credits, aliases: parsePresetAliases(row.aliases) },
     ]));
-    const templateRows = await db
-        .prepare('SELECT program, semester, courses_json FROM course_templates')
-        .all<{ program: string; semester: number; courses_json: string }>();
+    const templateRows = program && semester
+        ? await db.prepare(
+            'SELECT program, semester, courses_json FROM course_templates WHERE UPPER(program) = ? AND semester = ?',
+        ).bind(program, semester).all<{ program: string; semester: number; courses_json: string }>()
+        : await db
+            .prepare('SELECT program, semester, courses_json FROM course_templates')
+            .all<{ program: string; semester: number; courses_json: string }>();
     const courseInfo = new Map<string, { name: string; credits: number }>();
     for (const row of templateRows.results) {
         try {
@@ -614,7 +634,7 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
     }
 
     const term = await resolveEffectiveTerm(c.env.gpa_db);
-    const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
+    const availablePrograms = await getAvailablePrograms(c.env, term);
     const programSections = requestedProgram
         ? await getProgramSections(c, term, requestedProgram)
         : null;
@@ -650,17 +670,21 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     }
 
     const term = await resolveEffectiveTerm(c.env.gpa_db);
-    const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
+    const availablePrograms = await getAvailablePrograms(c.env, term);
     if (availablePrograms.length && !availablePrograms.includes(program)) {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const availableSemesters = await getAvailableSemesters(c.env.gpa_db, term, program);
+    // KV-cached semesters/sections (same cache availability
+    // uses): the UNION + section queries otherwise ran on
+    // every schedule load.
+    const programSections = await getProgramSections(c, term, program);
+    const availableSemesters = programSections.semesters;
     if (availableSemesters.length && !availableSemesters.includes(semester)) {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const sectionChoices = await getSectionChoices(c.env.gpa_db, term, program, semester);
+    const sectionChoices = programSections.sections[String(semester)] ?? [];
     if (
         requestedSection &&
         sectionChoices.length &&
@@ -674,8 +698,8 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     // resolveEffectiveTerm makes the same call in POST/DELETE.
     const effectiveTerm = term;
     const options = effectiveTerm === LEGACY_TERM
-        ? await loadLegacyOptions(c.env.gpa_db)
-        : await loadRoutineOptions(c.env.gpa_db, effectiveTerm);
+        ? await loadLegacyOptions(c.env.gpa_db, program, semester)
+        : await loadRoutineOptions(c.env.gpa_db, effectiveTerm, program, semester);
 
     const selectedChoice = requestedSection
         ? sectionChoices.find((choice) => choice.section_code === requestedSection)
@@ -785,10 +809,29 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     // ambiguous matches get no email rather than a guess.
     const slotTeacherNames = [...new Set(slots.map((slot) => slot.teacher_name).filter(Boolean))];
     if (slotTeacherNames.length) {
-        const teacherRows = await c.env.gpa_db
-            .prepare('SELECT id, name, email, office_room FROM teachers')
-            .all<{ id: number; name: string; email: string | null; office_room: string | null }>()
-            .catch(() => ({ results: [] as Array<{ id: number; name: string; email: string | null; office_room: string | null }> }));
+        // Fuzzy name matching needs the whole teachers table
+        // (358 rows), so KV-cache it instead of scanning D1 on
+        // every schedule load (29 Dec 2026 limit). Short TTL:
+        // a teacher email edit shows within minutes.
+        type TeacherRow = { id: number; name: string; email: string | null; office_room: string | null };
+        let teacherList: TeacherRow[] | null = null;
+        try {
+            const cached = await c.env.PAPERS?.get('teachers:v1', 'json') as TeacherRow[] | null;
+            if (Array.isArray(cached)) teacherList = cached;
+        } catch { /* cache unreadable; D1 below is the truth */ }
+        if (!teacherList) {
+            const teacherRows = await c.env.gpa_db
+                .prepare('SELECT id, name, email, office_room FROM teachers')
+                .all<TeacherRow>()
+                .catch(() => ({ results: [] as TeacherRow[] }));
+            teacherList = teacherRows.results ?? [];
+            if (teacherList.length) {
+                try {
+                    await c.env.PAPERS?.put('teachers:v1', JSON.stringify(teacherList), { expirationTtl: 300 });
+                } catch { /* next load refills */ }
+            }
+        }
+        const teacherRows = { results: teacherList };
         const byName = new Map<string, { email: string | null; office: string | null }>();
         for (const name of slotTeacherNames) {
             const matches = matchTeachers(name, teacherRows.results ?? []);
@@ -945,7 +988,7 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
     const { program, semester, section, action, courseCode, optionId } = parsed.data;
     const term = await resolveEffectiveTerm(c.env.gpa_db);
 
-    const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
+    const availablePrograms = await getAvailablePrograms(c.env, term);
     if (availablePrograms.length && !availablePrograms.includes(program)) {
         return c.json({ error: 'Choose a valid program.' }, 400);
     }
@@ -1001,7 +1044,7 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
     // section, same as GET — otherwise Drop/Edit of one is misread as
     // dropping/adding a non-default course.
     const hasDefaultOption = term === LEGACY_TERM
-        ? defaultOptionsFor(await loadLegacyOptions(c.env.gpa_db), program, semester, sectionShort)
+        ? defaultOptionsFor(await loadLegacyOptions(c.env.gpa_db, program, semester), program, semester, sectionShort)
             .find((option) => option.courseCode === courseCode) ?? null
         : await c.env.gpa_db
             .prepare(

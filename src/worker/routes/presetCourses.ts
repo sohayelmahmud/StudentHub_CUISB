@@ -102,6 +102,19 @@ presetCourseRoutes.get('/api/preset-courses', async (c) => {
 
     await ensureProgramSchedule(c.env.gpa_db);
 
+    // KV cache (29 Dec 2026 D1 limit): preset + routine +
+    // template scans ran on every catalogue fetch. The
+    // response already promised 300s public caching; this
+    // makes the Worker actually honour it server-side.
+    const cacheKey = `preset-courses:v1:${program || 'all'}`;
+    try {
+        const cached = await c.env.PAPERS?.get(cacheKey, 'json') as { courses: unknown[] } | null;
+        if (cached && Array.isArray(cached.courses) && cached.courses.length) {
+            c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
+            return c.json(cached);
+        }
+    } catch { /* cache unreadable; D1 below is the truth */ }
+
     const [presetRows, routineRows, templateRows] = await Promise.all([
         c.env.gpa_db
             .prepare(
@@ -172,6 +185,9 @@ presetCourseRoutes.get('/api/preset-courses', async (c) => {
         .sort((a, b) => a.code.localeCompare(b.code));
     if (!courses.length) courses = CUI_BCS_COURSES;
 
+    try {
+        await c.env.PAPERS?.put(cacheKey, JSON.stringify({ courses }), { expirationTtl: 300 });
+    } catch { /* next load refills */ }
     c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
     return c.json({ courses });
 });

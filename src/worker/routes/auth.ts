@@ -13,6 +13,7 @@ import {
     verifyTurnstile,
 } from '../utils/crypto.ts';
 import { ensureTasksSchema } from './tasks.ts';
+import { getKnownPrograms } from '../utils/knownPrograms.ts';
 
 export const authRoutes = new Hono<AppContext>();
 
@@ -27,24 +28,6 @@ const programCodeSchema = z
     .transform((value) => value.toUpperCase())
     .refine((value) => /^[A-Z0-9_-]+$/.test(value), 'Invalid program code');
 
-async function getKnownPrograms(db: D1Database): Promise<string[]> {
-    const rows = await db
-        .prepare(
-            `SELECT DISTINCT program FROM (
-                SELECT program FROM routine_sections
-                UNION SELECT program FROM routine_options
-                UNION SELECT program FROM course_templates
-                UNION SELECT program FROM routine_slots
-             ) WHERE program IS NOT NULL AND TRIM(program) != ''`,
-        )
-        .all<{ program: string }>();
-    const programs = new Set(rows.results.map((r) => r.program.trim().toUpperCase()));
-    try {
-        const registry = await db.prepare('SELECT code FROM programs').all<{ code: string }>();
-        for (const row of registry.results) programs.add(row.code.trim().toUpperCase());
-    } catch { /* registry may not exist yet */ }
-    return [...programs];
-}
 
 function hasStoredPassword(passwordHash: string | null | undefined): boolean {
     return typeof passwordHash === 'string' && passwordHash.length > 0;
@@ -557,7 +540,7 @@ authRoutes.get('/api/auth/google/callback', async (c) => {
         const fallbackRoll = extractedRoll ?? buildFallbackRoll('OAUTH', userId);
         const rollProgram = extractedRoll?.split('-')[1]?.trim().toUpperCase();
         // Match extracted roll program dynamically against programs present in DB.
-        const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+        const knownPrograms = await getKnownPrograms(c.env, null);
         const program = rollProgram && knownPrograms.includes(rollProgram) ? rollProgram : null;
 
         await c.env.gpa_db.batch([
@@ -650,7 +633,7 @@ authRoutes.post('/api/auth/register', async (c) => {
     const storedRoll = extractedRoll ?? buildFallbackRoll('USER', userId);
 
     const rollProgram = extractedRoll?.split('-')[1]?.trim().toUpperCase();
-    const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+    const knownPrograms = await getKnownPrograms(c.env, null);
     const program = rollProgram && knownPrograms.includes(rollProgram) ? rollProgram : null;
 
     await c.env.gpa_db.batch([
@@ -1239,7 +1222,7 @@ authRoutes.patch('/api/user/academic-profile', async (c) => {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+    const knownPrograms = await getKnownPrograms(c.env, null);
     if (knownPrograms.length && !knownPrograms.includes(parsed.data.program)) {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }

@@ -17,6 +17,7 @@ import { crRoutes } from './routes/cr';
 import { studyPlanRoutes } from './routes/studyPlans';
 import { mcpRoutes, setMcpDispatcher } from './routes/mcp';
 import { OG_IMAGE_BASE64 } from './ogImage';
+import { ensureDbIndexes } from './dbIndexes.ts';
 
 const app = new Hono<AppContext>();
 
@@ -62,6 +63,12 @@ const securityHeaders = async (c: any, next: any) => {
 app.use('/api/*', securityHeaders);
 app.use('/mcp', securityHeaders);
 
+// D1 rows-read guard: create the expression indexes once per
+// isolate before any route query runs (dbIndexes.ts). Awaited
+// so the first request on a cold isolate cannot full-scan;
+// later requests return at once.
+app.use('/api/*', async (c, next) => { await ensureDbIndexes(c.env.gpa_db); await next(); });
+app.use('/mcp', async (c, next) => { await ensureDbIndexes(c.env.gpa_db); await next(); });
 app.use('/api/*', apiBodyLimit);
 app.use('/mcp', mcpBodyLimit);
 app.use('/api/*', async (c, next) => {
