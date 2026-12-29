@@ -383,6 +383,7 @@ export default function PaperViewer({
                 options={CAMPUSES.map((campus) => ({
                   value: campus.name,
                   label: `${campus.name} · ${campus.short}`,
+                  dotColor: campus.color,
                 }))} />
             </div>
           )}

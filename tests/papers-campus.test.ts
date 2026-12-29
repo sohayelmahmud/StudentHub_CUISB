@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { hashMcpToken } from '../src/worker/mcpTokens.ts';
 import { parseMcpScopes, MCP_SCOPE_IDS } from '../src/shared/mcpScopes.ts';
-import { normalizeCampusFilter, paperMatchesCampus } from '../src/shared/campuses.ts';
+import { CAMPUSES, campusColor, normalizeCampusFilter, paperMatchesCampus } from '../src/shared/campuses.ts';
 
 let app: any;
 let viteServer: any;
@@ -379,7 +379,7 @@ test('campus tag sits on thumbnail bottom-left; filter picker + persistence wire
     new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
   // Tag inside the thumbnail wrapper, bottom-left, version with it;
   // meta line no longer carries campus.
-  assert.match(page, /absolute bottom-1 left-1 rounded-full bg-\[#16336d\][^>]*>\s*\{campusShort\(paper\.campus\)\}\{\(paper\.version \?\? 1\) > 1 \? ` · v\$\{paper\.version\}` : ''\}/);
+  assert.match(page, /absolute bottom-1 left-1 rounded-full px-1\.5 py-0\.5 text-\[9px\] font-bold text-white"\s+style=\{\{ backgroundColor: campusColor\(paper\.campus\) \}\}>\s*\{campusShort\(paper\.campus\)\}\{\(paper\.version \?\? 1\) > 1 \? ` · v\$\{paper\.version\}` : ''\}/);
   assert.doesNotMatch(page, /showCourse \? paper\.term : null, campusShort/);
   // Filter picker: All first, then Jim's campus order, plain style.
   assert.match(page, /OverlayPicker label="Campus filter" plain hideLabel value=\{campusFilter\}/);
@@ -394,4 +394,37 @@ test('campus tag sits on thumbnail bottom-left; filter picker + persistence wire
   const store = readFileSync(
     new URL('../src/web/components/papers/paperStore.ts', import.meta.url), 'utf8');
   assert.match(store, /studenthub_papers_campus_filter_v1/);
+});
+
+test('each campus tag has its own colour (Jim approved mock)', () => {
+  // Exact mock palette, one source in the shared campus list.
+  assert.deepEqual(Object.fromEntries(CAMPUSES.map((c) => [c.name, c.color])), {
+    Abbottabad: '#0f766e',
+    Attock: '#b45309',
+    'Campus Not Identified': '#64748b',
+    Islamabad: '#16336d',
+    Lahore: '#15803d',
+    Sahiwal: '#be123c',
+    Wah: '#7c3aed',
+  });
+  // Every campus a different colour, ISB keeps the app navy.
+  assert.equal(new Set(CAMPUSES.map((c) => c.color)).size, CAMPUSES.length);
+  assert.equal(campusColor('Islamabad'), '#16336d');
+  assert.equal(campusColor('Lahore'), '#15803d');
+  // Unknown/old cached values fall back to ISB navy, like the short form.
+  assert.equal(campusColor(null), '#16336d');
+  assert.equal(campusColor('Vehari'), '#16336d');
+  // Picker lists show the same colour as a small dot before the
+  // name, in all three campus pickers; All campuses has no dot.
+  const page = readFileSync(
+    new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
+  const viewer = readFileSync(
+    new URL('../src/web/components/papers/PaperViewer.tsx', import.meta.url), 'utf8');
+  assert.equal(page.match(/dotColor: campus\.color/g)?.length, 2);
+  assert.equal(viewer.match(/dotColor: campus\.color/g)?.length, 1);
+  assert.match(page, /\{ value: 'All', label: 'All campuses' \},/);
+  const picker = readFileSync(
+    new URL('../src/web/components/shared/OverlayPicker.tsx', import.meta.url), 'utf8');
+  assert.match(picker, /h-2 w-2 shrink-0 rounded-full/);
+  assert.match(picker, /backgroundColor: option\.dotColor/);
 });
