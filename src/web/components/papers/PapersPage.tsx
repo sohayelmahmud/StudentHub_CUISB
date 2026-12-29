@@ -13,7 +13,7 @@ import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { searchNotesCourses } from '@shared/materials';
-import { CAMPUSES, DEFAULT_CAMPUS, campusShort, paperMatchesCampus, type CampusFilter } from '@shared/campuses';
+import { CAMPUSES, DEFAULT_CAMPUS, campusColor, campusShort, paperMatchesCampus, type CampusFilter } from '@shared/campuses';
 
 export { loadRecentPapers, rememberRecentPaper } from './paperStore';
 
@@ -164,7 +164,8 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
             type tag (Jim, 29 Dec 2026); version rides with it. */}
         <span className="relative block">
           <PaperThumb paper={paper} />
-          <span className="absolute bottom-1 left-1 rounded-full bg-[#16336d] px-1.5 py-0.5 text-[9px] font-bold text-white">
+          <span className="absolute bottom-1 left-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold text-white"
+            style={{ backgroundColor: campusColor(paper.campus) }}>
             {campusShort(paper.campus)}{(paper.version ?? 1) > 1 ? ` · v${paper.version}` : ''}
           </span>
         </span>
@@ -664,6 +665,7 @@ export default function PapersPage({
             options={CAMPUSES.map((campus) => ({
               value: campus.name,
               label: `${campus.name} · ${campus.short}`,
+              dotColor: campus.color,
             }))} />
           <input value={formExtraText} onChange={(e) => setFormExtraText(e.target.value)}
             aria-label="Extra title, e.g. teacher name" placeholder="Extra title (teacher name, optional)"
@@ -726,6 +728,7 @@ export default function PapersPage({
                   ...CAMPUSES.map((campus) => ({
                     value: campus.name,
                     label: `${campus.name} · ${campus.short}`,
+                    dotColor: campus.color,
                   })),
                 ]} />
             </div>

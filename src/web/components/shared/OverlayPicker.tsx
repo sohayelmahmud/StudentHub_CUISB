@@ -9,7 +9,10 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
   label: string;
   value: string;
   placeholder: string;
-  options: Array<{ value: string; label: string }>;
+  // dotColor: small colour dot before the name in the list
+  // (campus pickers, Jim 29 Dec 2026). Options without one keep
+  // the same indent when any option has a dot.
+  options: Array<{ value: string; label: string; dotColor?: string }>;
   onChange: (value: string) => void;
   openSignal?: number;
   disabled?: boolean;
@@ -77,7 +80,13 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
                 onClick={() => { onChange(option.value); setOpen(false); }}
                 className="picker-option flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold"
               >
-                {option.label}
+                <span className="flex min-w-0 items-center gap-2">
+                  {options.some((o) => o.dotColor) && (
+                    <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full"
+                      style={option.dotColor ? { backgroundColor: option.dotColor } : undefined} />
+                  )}
+                  <span className="truncate">{option.label}</span>
+                </span>
                 {option.value === value && (
                   <Icon name="check" className="h-4 w-4 shrink-0" strokeWidth={3} />
                 )}
