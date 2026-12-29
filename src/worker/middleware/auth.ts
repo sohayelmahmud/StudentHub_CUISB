@@ -17,6 +17,9 @@ const PUBLIC_API_PREFIXES = [
     '/api/preset-courses',
     '/api/studenthub/schedule',
     '/api/studenthub/availability',
+    // Full routine catalogue for the Add/Edit editor (issue #53):
+    // same public exposure as schedule/availability.
+    '/api/studenthub/routine-options',
     '/api/studenthub/exams',
     '/api/studenthub/papers',
     // Materials list/file are public (guests view); writes check

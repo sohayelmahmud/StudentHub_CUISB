@@ -14,7 +14,8 @@ import {
   fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark, loadCachedCounts, saveCachedCounts,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadPendingMaterialSaved,
-  loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
+  loadNotesAllCourses, loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
+  saveNotesAllCourses,
   rememberRecentMaterial,
   saveCachedMaterials, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
@@ -60,7 +61,11 @@ export default function NotesPage({
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [counts, setCounts] = useState<MaterialCourseCounts[]>(() => loadCachedCounts(userId));
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  // Restored as left (Jim, 29 Dec 2026): refresh keeps the toggle.
+  // Tri-state (#54): storedAll null = never toggled; the effective
+  // showAll is derived below once counts/my courses are known.
+  const [storedAll, setStoredAll] = useState(() => loadNotesAllCourses(userId));
+  useEffect(() => { setStoredAll(loadNotesAllCourses(userId)); }, [userId]);
   const [courseQuery, setCourseQuery] = useState('');
   const [toast, setToast] = useState('');
   useEffect(() => { setBookmarks(loadMaterialBookmarks(userId)); }, [userId]);
@@ -226,6 +231,12 @@ export default function NotesPage({
   const myWithMaterials = myCourses.filter(
     (course) => (countsByCode.get(course.code.toUpperCase())?.total ?? 0) > 0,
   );
+  // Effective toggle (#54): an explicit stored choice always wins;
+  // never toggled + counts loaded + no own materials (no section
+  // picked, or my courses have none) auto-ons so the page is never
+  // a blank "YOUR COURSES · 0". Derived only, never persisted —
+  // tapping it off from auto-on saves an explicit false.
+  const showAll = storedAll ?? (counts.length > 0 && myWithMaterials.length === 0);
   const courseResults = courseQuery.trim()
     ? searchNotesCourses(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery)
     : otherCourses.map((course) => ({ ...course, mine: false }));
@@ -479,7 +490,9 @@ export default function NotesPage({
                 aria-checked={showAll}
                 aria-label="All courses"
                 onClick={() => {
-                  setShowAll((prev) => !prev);
+                  const next = !showAll;
+                  setStoredAll(next);
+                  saveNotesAllCourses(userId, next);
                   setCourseQuery('');
                 }}
                 className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
@@ -496,7 +509,13 @@ export default function NotesPage({
               <div className="notes-course-grid space-y-2">{myWithMaterials.map(courseCard)}</div>
             ) : (
               <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
-                No materials in your courses yet. Turn on All courses to browse everything.
+                {myCourses.length === 0
+                  ? showAll
+                    ? 'No section selected yet.'
+                    : 'No section selected yet. Turn on All courses to browse everything.'
+                  : showAll
+                    ? 'No materials in your courses yet.'
+                    : 'No materials in your courses yet. Turn on All courses to browse everything.'}
               </p>
             )
           )}

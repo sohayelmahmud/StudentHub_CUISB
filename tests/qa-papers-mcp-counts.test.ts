@@ -36,7 +36,7 @@ test('papers header counts your courses; other cards show count and name', () =>
   assert.doesNotMatch(src, /for your courses/);
   assert.doesNotMatch(src, /allCourses\.reduce/);
   assert.match(src, /knownCount=\{knownCountFor\(code, mine\)\}/);
-  assert.match(src, /allCourses\.find\(\(c\) => c\.courseCode === code\)\?\.count/);
+  assert.match(src, /campusCountFor\(course\) \?\? course\.count/);
   assert.match(src, /const count = papers\?\.length \?\? knownCount;/);
   assert.match(src, /CUI_BCS_COURSES\.find\(\(c\) => c\.code === course\.courseCode\)\?\.name/);
 });

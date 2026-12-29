@@ -793,9 +793,12 @@ export default function StudentHub({
     .filter((code) => !droppedCourseSet.has(code));
   const myCourseCodesKey = myCourseCodes.join(',');
   useEffect(() => {
-    if (!myCourseCodesKey) { setPapers([]); setPaperCourses([]); return; }
+    // No section picked (#54): still fetch with codes=[] — the
+    // server returns the allCourses catalogue counts with no own
+    // papers, so Papers can auto-on All courses instead of
+    // showing a blank YOUR COURSES · 0.
     let cancelled = false;
-    const codes = myCourseCodesKey.split(',');
+    const codes = myCourseCodesKey ? myCourseCodesKey.split(',') : [];
     const cached = loadCachedPapers(codes);
     if (cached) {
       setPapers(cached.papers);
@@ -1726,6 +1729,7 @@ export default function StudentHub({
       )}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper}
         onEdit={isOwner ? async (title) => { const r = await fetch(`/api/admin/papers/${openPaper.id}`, {method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})}); if (!r.ok) throw new Error('save'); setOpenPaper({...openPaper, title: title || null}); } : undefined}
+        onEditCampus={isOwner ? async (campus) => { const r = await fetch(`/api/admin/papers/${openPaper.id}`, {method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({title: openPaper.title ?? '', campus})}); if (!r.ok) throw new Error('save'); const data = await r.json().catch(() => ({})) as { campus?: string; version?: number }; setOpenPaper({...openPaper, campus: data.campus ?? campus, version: data.version ?? openPaper.version}); } : undefined}
         onDelete={isOwner ? async () => { const r = await fetch(`/api/admin/papers/${openPaper.id}`, {method:'DELETE',credentials:'include'}); if (!r.ok) throw new Error('delete'); closePaper(); } : undefined} />}
       {activeTab === 'You' && (
         <YouTab

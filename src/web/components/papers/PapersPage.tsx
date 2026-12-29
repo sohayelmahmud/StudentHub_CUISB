@@ -7,11 +7,13 @@ import {
 import { Card, Icon, Skeleton } from '../shared';
 import ExpandableSearch from '../shared/ExpandableSearch';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
-import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import OverlayPicker from '../shared/OverlayPicker';
+import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPapersAllCourses, loadPapersCampusFilter, loadPendingSaved, markBookmarksSynced, savePapersAllCourses, savePapersCampusFilter, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { searchNotesCourses } from '@shared/materials';
+import { CAMPUSES, DEFAULT_CAMPUS, campusShort, paperMatchesCampus, type CampusFilter } from '@shared/campuses';
 
 export { loadRecentPapers, rememberRecentPaper } from './paperStore';
 
@@ -158,7 +160,14 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
   return (
     <div className="relative w-full min-w-[104px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
       <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
-        <PaperThumb paper={paper} />
+        {/* Campus tag on the thumbnail bottom-left, under the
+            type tag (Jim, 29 Dec 2026); version rides with it. */}
+        <span className="relative block">
+          <PaperThumb paper={paper} />
+          <span className="absolute bottom-1 left-1 rounded-full bg-[#16336d] px-1.5 py-0.5 text-[9px] font-bold text-white">
+            {campusShort(paper.campus)}{(paper.version ?? 1) > 1 ? ` · v${paper.version}` : ''}
+          </span>
+        </span>
         <span className="block px-2 py-1.5">
           <span className="flex items-center justify-between gap-1">
             <span className="min-w-0 break-words text-[13px] font-bold leading-snug text-[#172235]">
@@ -169,8 +178,9 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
               {/lab/i.test(paper.title ?? '') && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Lab</span>}
             </span>
           </span>
-          <span className="block truncate text-[11px] text-[#667085]">
-            {[showCourse ? paper.term : null, pages ? `${pages}p` : null].filter(Boolean).join(' - ')}
+          <span className="block min-h-[15px] truncate text-[11px] leading-[15px] text-[#667085]">
+            {[showCourse ? paper.term : null,
+              pages ? `${pages}p` : null].filter(Boolean).join(' - ')}
           </span>
         </span>
       </button>
@@ -333,6 +343,9 @@ export default function PapersPage({
   const [formQuizNo, setFormQuizNo] = useState('');
   const [formExtra, setFormExtra] = useState<'' | 'Solved' | 'Lab'>('');
   const [formExtraText, setFormExtraText] = useState('');
+  // Campus picker (Jim, 29 Dec 2026): Islamabad preselected, so
+  // the common upload needs no extra tap.
+  const [formCampus, setFormCampus] = useState<string>(DEFAULT_CAMPUS);
   const handleFiles = async () => {
     const files = stagedFiles;
     if (files.length === 0) return;
@@ -349,6 +362,7 @@ export default function PapersPage({
         if (formType === 'Quiz' && formQuizNo) form.append('quizNo', formQuizNo);
         if (formExtra) form.append('extra', formExtra);
         if (formExtraText.trim()) form.append('extraText', formExtraText.trim());
+        form.append('campus', formCampus);
       }
       const res = await fetch('/api/admin/papers/upload', { method: 'POST', body: form });
       const data = await res.json().catch(() => ({})) as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
@@ -434,7 +448,17 @@ export default function PapersPage({
     setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
     window.setTimeout(() => setToast(''), 1800);
   };
-  const [showAll, setShowAll] = useState(false);
+  // Restored as left (Jim, 29 Dec 2026): refresh keeps the toggle,
+  // and the effect below loads the other courses when it restores ON.
+  // Tri-state (#54): storedAll null = never toggled; the effective
+  // showAll is derived below once my papers/catalogue are known.
+  const [storedAll, setStoredAll] = useState(() => loadPapersAllCourses(userId ?? null));
+  useEffect(() => { setStoredAll(loadPapersAllCourses(userId ?? null)); }, [userId]);
+  // Campus filter (Jim, 29 Dec 2026): All, or one campus; the
+  // course dropdowns then show only that campus's papers.
+  // Remembered per account like the All courses toggle.
+  const [campusFilter, setCampusFilter] = useState<CampusFilter>(() => loadPapersCampusFilter(userId ?? null));
+  useEffect(() => { setCampusFilter(loadPapersCampusFilter(userId ?? null)); }, [userId]);
   const [courseQuery, setCourseQuery] = useState('');
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
@@ -455,10 +479,32 @@ export default function PapersPage({
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
 
   const myCodes = myCourses.map((c) => c.code.toUpperCase());
+  const inCampus = (list: StudentHubPaper[]) =>
+    list.filter((paper) => paperMatchesCampus(paper.campus, campusFilter));
   const myWithPapers = myCourses.filter((c) =>
-    papers.some((p) => p.courseCode === c.code.toUpperCase()),
+    papers.some((p) => p.courseCode === c.code.toUpperCase()
+      && paperMatchesCampus(p.campus, campusFilter)),
   );
   const otherCourses = allCourses.filter((c) => !myCodes.includes(c.courseCode));
+  // Campus-filtered other courses: the catalogue carries per-campus
+  // counts, so a course with none of that campus hides at once,
+  // before its papers load. An old cached catalogue without
+  // campusCounts keeps the course until its papers arrive and
+  // settle it (fetched below when All is on).
+  const campusCountFor = (course: StudentHubPaperCourse): number | null =>
+    campusFilter === 'All' ? course.count
+      : course.campusCounts ? course.campusCounts[campusFilter] ?? 0
+        : fetched[course.courseCode] ? inCampus(fetched[course.courseCode]).length
+          : null;
+  const visibleOtherCourses = otherCourses.filter((c) => (campusCountFor(c) ?? 1) > 0);
+  // Effective toggle (#54): an explicit stored choice always wins;
+  // never toggled + catalogue loaded + no own papers (no section
+  // picked, or my courses have none) auto-ons so the page is never
+  // a blank "YOUR COURSES · 0". Derived only, never persisted —
+  // tapping it off from auto-on saves an explicit false. Papers
+  // and allCourses arrive together, so a non-empty catalogue also
+  // means myWithPapers is settled (no auto-on flash beforehand).
+  const showAll = storedAll ?? (allCourses.length > 0 && myWithPapers.length === 0);
   // All-courses search like Notes: my courses are searchable too
   // (marked Your course), pool deduped by code so a course never
   // shows twice; counts come from the catalogue / my papers.
@@ -466,16 +512,25 @@ export default function PapersPage({
     ? searchNotesCourses(
       myCourses,
       CUI_BCS_COURSES,
-      otherCourses.map((c) => ({
+      visibleOtherCourses.map((c) => ({
         code: c.courseCode,
         name: c.courseName ?? CUI_BCS_COURSES.find((x) => x.code === c.courseCode)?.name ?? c.courseCode,
       })),
       courseQuery,
-    )
+    ).filter((course) => campusFilter === 'All'
+      // Searching under a campus filter: only courses that
+      // actually have that campus's papers, mine included.
+      || (course.mine
+        ? papers.some((p) => p.courseCode === course.code
+          && paperMatchesCampus(p.campus, campusFilter))
+        : visibleOtherCourses.some((c) => c.courseCode === course.code)))
     : [];
   const knownCountFor = (code: string, mine: boolean) => mine
-    ? papers.filter((p) => p.courseCode === code).length
-    : allCourses.find((c) => c.courseCode === code)?.count ?? 0;
+    ? inCampus(papers.filter((p) => p.courseCode === code)).length
+    : (() => {
+      const course = allCourses.find((c) => c.courseCode === code);
+      return course ? campusCountFor(course) ?? course.count : 0;
+    })();
 
   // All courses on: load every other course's papers in one
   // request so counts/type counts are real at once, not fetched
@@ -497,6 +552,19 @@ export default function PapersPage({
     }
   };
 
+  // Restored/auto ON (or the catalogue arriving after restore):
+  // load every other course once per code set, same as tapping it on.
+  const allLoadedFor = useRef('');
+  useEffect(() => {
+    if (!showAll) { allLoadedFor.current = ''; return; }
+    const codesKey = otherCourses.map((c) => c.courseCode).join(',');
+    if (!codesKey || allLoadedFor.current === codesKey) return;
+    allLoadedFor.current = codesKey;
+    loadAllOtherCourses();
+    // loadAllOtherCourses reads otherCourses, covered by codesKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAll, otherCourses]);
+
   const toggle = (code: string) => {
     if (expanded === code) {
       setExpanded(null);
@@ -516,7 +584,7 @@ export default function PapersPage({
       name={name}
       mine={mine}
       knownCount={knownCountFor(code, mine)}
-      papers={mine ? papers.filter((p) => p.courseCode === code) : fetched[code] ?? null}
+      papers={mine ? inCampus(papers.filter((p) => p.courseCode === code)) : fetched[code] ? inCampus(fetched[code]) : null}
       expanded={expanded === code}
       onToggle={() => toggle(code)}
       onOpen={onOpenPaper}
@@ -591,6 +659,12 @@ export default function PapersPage({
                 className={`flex-1 rounded-full px-2 py-1.5 text-xs font-semibold ${formExtra === extra ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>{label}</button>
             ))}
           </div>
+          <OverlayPicker label="Campus" plain hideLabel value={formCampus}
+            placeholder="Campus" onChange={setFormCampus}
+            options={CAMPUSES.map((campus) => ({
+              value: campus.name,
+              label: `${campus.name} · ${campus.short}`,
+            }))} />
           <input value={formExtraText} onChange={(e) => setFormExtraText(e.target.value)}
             aria-label="Extra title, e.g. teacher name" placeholder="Extra title (teacher name, optional)"
             className="w-full rounded-xl border border-[#dce4f2] px-3 py-2 text-sm text-[#172235] outline-none" style={{ minHeight: 0 }} />
@@ -635,6 +709,27 @@ export default function PapersPage({
 
       {view === 'courses' && (
         <section className="mb-4">
+          {/* Campus filter (Jim, 29 Dec 2026): own row above the
+              YOUR COURSES / All courses row, picker right. */}
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <span className="text-xs font-bold text-[#16336d]">Campus</span>
+            <div className="w-48 shrink-0">
+              <OverlayPicker label="Campus filter" plain hideLabel value={campusFilter}
+                placeholder="All campuses"
+                onChange={(value) => {
+                  const next = value as CampusFilter;
+                  setCampusFilter(next);
+                  savePapersCampusFilter(userId ?? null, next);
+                }}
+                options={[
+                  { value: 'All', label: 'All campuses' },
+                  ...CAMPUSES.map((campus) => ({
+                    value: campus.name,
+                    label: `${campus.name} · ${campus.short}`,
+                  })),
+                ]} />
+            </div>
+          </div>
           <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <h2 className="text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
             <span className="flex items-center gap-2">
@@ -653,8 +748,10 @@ export default function PapersPage({
                 aria-checked={showAll}
                 aria-label="All courses"
                 onClick={() => {
-                  if (!showAll) loadAllOtherCourses();
-                  setShowAll((prev) => !prev);
+                  const next = !showAll;
+                  if (next) loadAllOtherCourses();
+                  setStoredAll(next);
+                  savePapersAllCourses(userId ?? null, next);
                   setCourseQuery('');
                 }}
                 className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
@@ -672,9 +769,9 @@ export default function PapersPage({
             </div>
           )}
           {showAll && !courseQuery.trim() && (
-            otherCourses.length > 0 ? (
+            visibleOtherCourses.length > 0 ? (
               <div className={`space-y-2 ${myWithPapers.length > 0 ? 'mt-2' : ''}`}>
-                {otherCourses.map((course) => courseCard(
+                {visibleOtherCourses.map((course) => courseCard(
                   course.courseCode,
                   course.courseName ?? CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name,
                   false,
@@ -682,7 +779,9 @@ export default function PapersPage({
               </div>
             ) : (
               <p className={`rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085] ${myWithPapers.length > 0 ? 'mt-2' : ''}`}>
-                No other courses have papers yet. Search to browse all courses.
+                {campusFilter === 'All'
+                  ? 'No other courses have papers yet. Search to browse all courses.'
+                  : `No ${campusShort(campusFilter)} papers in other courses yet.`}
               </p>
             )
           )}
@@ -700,7 +799,20 @@ export default function PapersPage({
         </section>
       )}
 
-      {view === 'courses' && !showAll && myWithPapers.length === 0 && otherCourses.length === 0 && (
+      {/* Explicit off with nothing of mine but others to browse:
+          say so instead of a blank page under YOUR COURSES · 0. */}
+      {view === 'courses' && campusFilter !== 'All' && !courseQuery.trim()
+        && myWithPapers.length === 0 && (!showAll || visibleOtherCourses.length === 0) && (
+        <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
+          No {campusShort(campusFilter)} papers yet{showAll ? '' : ' in your courses. Turn on All courses to browse everything'}.
+        </p>
+      )}
+      {view === 'courses' && campusFilter === 'All' && storedAll === false && myWithPapers.length === 0 && otherCourses.length > 0 && (
+        <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
+          No papers in your courses yet. Turn on All courses to browse everything.
+        </p>
+      )}
+      {view === 'courses' && campusFilter === 'All' && !showAll && myWithPapers.length === 0 && otherCourses.length === 0 && (
         <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
           No past papers yet.
         </p>

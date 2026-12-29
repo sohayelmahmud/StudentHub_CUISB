@@ -14,6 +14,7 @@ import { isActiveAccountOwner } from '@/lib/activeAccount';
 const LIST_KEY = 'studenthub_materials_v1';
 const RECENT_KEY = 'studenthub_recent_materials_v1';
 const SORT_KEY = 'studenthub_material_sort_v1';
+const ALL_COURSES_KEY = 'studenthub_notes_all_courses_v1';
 const FEED_KEY = 'studenthub_feed_v1';
 const COUNTS_KEY = 'studenthub_material_counts_v1';
 const MAX_UPLOAD_KEY = 'studenthub_max_upload_mb_v1';
@@ -78,6 +79,21 @@ export function loadMaterialSort(ownerId: string | null): MaterialSort {
 
 export function saveMaterialSort(ownerId: string | null, sort: MaterialSort) {
   write(ownerScopedKey(SORT_KEY, ownerId), sort);
+}
+
+// All courses toggle (Jim, 29 Dec 2026): remembered per account
+// like the sort choice, so a refresh keeps it as left.
+// Tri-state (#54): null = never toggled, so the page may auto-on
+// when there is nothing of the student's own to show; an explicit
+// false is a real choice and is always respected. The auto-on
+// itself is derived in the page and never saved here.
+export function loadNotesAllCourses(ownerId: string | null): boolean | null {
+  const value = read<unknown>(ownerScopedKey(ALL_COURSES_KEY, ownerId), null);
+  return typeof value === 'boolean' ? value : null;
+}
+
+export function saveNotesAllCourses(ownerId: string | null, on: boolean) {
+  write(ownerScopedKey(ALL_COURSES_KEY, ownerId), on);
 }
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {

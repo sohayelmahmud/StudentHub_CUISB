@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
 import PopupMenu from '../shared/PopupMenu';
+import OverlayPicker from '../shared/OverlayPicker';
+import { CAMPUSES, DEFAULT_CAMPUS, campusShort } from '@shared/campuses';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { applyBookmarkToggle, loadBookmarks, rememberPageCount } from './paperStore';
 
@@ -19,6 +21,7 @@ export default function PaperViewer({
   downloadName,
   backLabel = 'Back to past papers',
   onEdit,
+  onEditCampus,
   onDelete,
   bookmarked: bookmarkedOverride,
   onToggleBookmark,
@@ -37,6 +40,9 @@ export default function PaperViewer({
   backLabel?: string;
   // Owner only: callers pass these only for the owner.
   onEdit?: (title: string) => Promise<void>;
+  // Papers only: fixing which campus the question came from.
+  // Notes/Feed materials pass nothing and see no picker.
+  onEditCampus?: (campus: string) => Promise<void>;
   onDelete?: () => Promise<void>;
   // Notes/Feed materials have their own bookmark store.
   bookmarked?: boolean;
@@ -49,11 +55,13 @@ export default function PaperViewer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(paper.title ?? '');
+  const [editCampus, setEditCampus] = useState(paper.campus ?? DEFAULT_CAMPUS);
   const [busy, setBusy] = useState(false);
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const bookmarked = bookmarkedOverride ?? paperBookmarked;
   const fileUrl = fileUrlOverride ?? `/api/studenthub/papers/${paper.id}/file`;
-  const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
+  const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title,
+    campusShort(paper.campus), (paper.version ?? 1) > 1 ? `v${paper.version}` : null].filter(Boolean).join(' ');
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -225,7 +233,7 @@ export default function PaperViewer({
         </button>
         <a
           href={fileUrl}
-          download={downloadName ?? `${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
+          download={downloadName ?? `${[paper.courseCode, paper.term, paper.type, paper.title?.replace(/\s+/g, ''), campusShort(paper.campus), (paper.version ?? 1) > 1 ? `v${paper.version}` : null].filter(Boolean).join('-')}.pdf`}
           aria-label={downloadName ? "Download PDF" : "Download paper"}
           className="flex h-9 w-9 shrink-0 items-center justify-center text-[#344054]" style={{minHeight:36,minWidth:36}}
         >
@@ -240,7 +248,7 @@ export default function PaperViewer({
             {menuOpen && (
               <PopupMenu onClose={() => setMenuOpen(false)}>
                 {onEdit && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#344054]" style={{minHeight:0}}
-                  onClick={() => { setMenuOpen(false); setEditTitle(paper.title ?? ''); setEditing(true); }}>
+                  onClick={() => { setMenuOpen(false); setEditTitle(paper.title ?? ''); setEditCampus(paper.campus ?? DEFAULT_CAMPUS); setEditing(true); }}>
                   <Icon name="pencil" className="h-[18px] w-[18px] shrink-0" /> Edit
                 </button>}
                 {onDelete && <button type="button" className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600" style={{minHeight:0}}
@@ -368,10 +376,20 @@ export default function PaperViewer({
             <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus
               className="mt-2 w-full rounded-xl border border-[#d0d5dd] px-3 py-2.5 text-sm font-normal outline-none" />
           </label>
+          {onEditCampus && (
+            <div className="mt-3">
+              <OverlayPicker label="Campus" value={editCampus}
+                placeholder="Campus" onChange={setEditCampus}
+                options={CAMPUSES.map((campus) => ({
+                  value: campus.name,
+                  label: `${campus.name} · ${campus.short}`,
+                }))} />
+            </div>
+          )}
           <div className="mt-4 flex justify-end gap-5">
             <button type="button" className="text-sm font-bold text-red-600" style={{minHeight:0}} onClick={() => setEditing(false)}>Cancel</button>
             <button type="button" disabled={busy} className="text-sm font-bold text-[#16336d]" style={{minHeight:0}}
-              onClick={async () => { setBusy(true); try { await onEdit(editTitle.trim()); setEditing(false); showToast('Saved'); } catch { showToast('Could not save. Try again.'); } finally { setBusy(false); } }}>Save</button>
+              onClick={async () => { setBusy(true); try { await onEdit(editTitle.trim()); if (onEditCampus && editCampus !== (paper.campus ?? DEFAULT_CAMPUS)) await onEditCampus(editCampus); setEditing(false); showToast('Saved'); } catch { showToast('Could not save. Try again.'); } finally { setBusy(false); } }}>Save</button>
           </div>
         </div>
       )}

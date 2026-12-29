@@ -287,18 +287,7 @@ function parsePresetAliases(value: string | null | undefined): string[] {
     }
 }
 
-async function loadRoutineOptions(
-    db: D1Database,
-    term: string,
-    program: string,
-    semester: number,
-): Promise<RoutineOption[]> {
-    // Only this program/semester: loading every program's
-    // options on each schedule load burned D1 rows read
-    // (29 Dec 2026 limit).
-    const rows = await db
-        .prepare(
-            `SELECT o.id, o.term, o.course_code,
+const ROUTINE_OPTION_SELECT = `SELECT o.id, o.term, o.course_code,
                     COALESCE(p.name, o.course_title) AS course_title,
                     COALESCE(CAST(p.credits AS TEXT), o.credit_hours) AS credit_hours,
                     p.aliases AS preset_aliases,
@@ -307,11 +296,20 @@ async function loadRoutineOptions(
                     s.from_time, s.to_time, s.slot_type, s.room
              FROM routine_options o
              LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
-             LEFT JOIN routine_option_slots s ON s.option_id = o.id
-             WHERE o.term = ? AND UPPER(o.program) = ? AND o.semester_no = ?
-             ORDER BY o.course_code, o.section_short, s.slot_order`,
+             LEFT JOIN routine_option_slots s ON s.option_id = o.id`;
+
+async function queryRoutineOptions(
+    db: D1Database,
+    where: string,
+    binds: Array<string | number>,
+): Promise<RoutineOption[]> {
+    const rows = await db
+        .prepare(
+            `${ROUTINE_OPTION_SELECT}
+             WHERE ${where}
+             ORDER BY o.program, o.semester_no, o.course_code, o.section_short, s.slot_order`,
         )
-        .bind(term, program, semester)
+        .bind(...binds)
         .all<RoutineOptionRow>();
 
     const grouped = new Map<string, RoutineOption>();
@@ -349,6 +347,45 @@ async function loadRoutineOptions(
         }
     }
     return [...grouped.values()];
+}
+
+// Schedule loads pass program+semester: only that slice, loading
+// every program's options on each Home load burned D1 rows read
+// (29 Dec 2026 limit). The routine-options endpoint omits both
+// for the full editor catalogue, KV-cached instead (issue #53).
+async function loadRoutineOptions(
+    db: D1Database,
+    term: string,
+    program?: string,
+    semester?: number,
+): Promise<RoutineOption[]> {
+    const predicates = ['o.term = ?'];
+    const binds: Array<string | number> = [term];
+    if (program) {
+        predicates.push('UPPER(o.program) = ?');
+        binds.push(program);
+    }
+    if (semester) {
+        predicates.push('o.semester_no = ?');
+        binds.push(semester);
+    }
+    return queryRoutineOptions(db, predicates.join(' AND '), binds);
+}
+
+// Just the options a user's overrides point at outside their own
+// program/semester slice (cross-program Add/Edit): a handful of
+// rows by primary key, only when such an override exists.
+async function loadRoutineOptionsByIds(
+    db: D1Database,
+    term: string,
+    ids: string[],
+): Promise<RoutineOption[]> {
+    if (!ids.length) return [];
+    return queryRoutineOptions(
+        db,
+        `o.term = ? AND o.id IN (${ids.map(() => '?').join(',')})`,
+        [term, ...ids],
+    );
 }
 
 const LEGACY_TERM = 'legacy';
@@ -653,6 +690,52 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
     });
 });
 
+// Full editor catalogue (issue #53): every program/semester option
+// for the active term, same element shape as schedule.options.
+// Schedule GET stays narrowed to the student's own slice for Home;
+// the Add/Edit editor fetches this once when it first opens.
+// D1 cost: one indexed term-prefix query per KV miss (5 min TTL;
+// legacy term: the unfiltered slot scan loadLegacyOptions already
+// did for Add), shared by all students — not per Home load, not
+// per editor open. Term resolve is two tiny indexed reads.
+routineRoutes.get('/api/studenthub/routine-options', async (c) => {
+    await ensureProgramSchedule(c.env.gpa_db);
+    const term = await resolveEffectiveTerm(c.env.gpa_db);
+    const cacheKey = `routine-options:v1:${term}`;
+    try {
+        const raw: unknown = await c.env.PAPERS?.get(cacheKey, 'json');
+        const cached = (typeof raw === 'string' ? JSON.parse(raw) : raw) as
+            { term?: unknown; options?: unknown } | null;
+        if (
+            cached && cached.term === term && Array.isArray(cached.options)
+            && cached.options.every((option) => {
+                const o = option as Partial<RoutineOption> | null;
+                return Boolean(o) && typeof o!.id === 'string'
+                    && typeof o!.courseCode === 'string'
+                    && typeof o!.program === 'string'
+                    && typeof o!.semesterNo === 'number'
+                    && Array.isArray(o!.slots);
+            })
+        ) {
+            c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
+            return c.json(cached);
+        }
+    } catch {
+        // Cache unreadable; D1 below is the truth.
+    }
+    const options = term === LEGACY_TERM
+        ? await loadLegacyOptions(c.env.gpa_db)
+        : await loadRoutineOptions(c.env.gpa_db, term);
+    const payload = { term, options };
+    try {
+        await c.env.PAPERS?.put(cacheKey, JSON.stringify(payload), { expirationTtl: 300 });
+    } catch { /* next editor open refills */ }
+    // Public catalogue data, identical for every student, like
+    // availability above.
+    c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
+    return c.json(payload);
+});
+
 routineRoutes.get('/api/studenthub/schedule', async (c) => {
     await ensureProgramSchedule(c.env.gpa_db);
     const parsedProgram = dayCodeSchema.safeParse(c.req.query('program') ?? '');
@@ -697,7 +780,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     // so the timetable editor (Add/Edit/Drop/Restore) fully works.
     // resolveEffectiveTerm makes the same call in POST/DELETE.
     const effectiveTerm = term;
-    const options = effectiveTerm === LEGACY_TERM
+    let options = effectiveTerm === LEGACY_TERM
         ? await loadLegacyOptions(c.env.gpa_db, program, semester)
         : await loadRoutineOptions(c.env.gpa_db, effectiveTerm, program, semester);
 
@@ -726,6 +809,41 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
             .bind(userId, effectiveTerm, program, semester, sectionShort ?? formatSectionShort(program, semester, null))
             .all<{ course_code: string; action: 'added' | 'edited' | 'dropped'; option_id: string | null }>()
         : { results: [] };
+    // Cross-program/semester Add/Edit (issue #53): the override
+    // points outside the narrowed own-slice options above, so
+    // without this the added course vanished from courses/slots/
+    // Edit. Fetch just those option ids and merge; the Home
+    // payload grows only by this user's own cross options, and
+    // users without one pay no extra query.
+    const knownOptionIds = new Set(options.map((option) => option.id));
+    const missingOptionIds = [...new Set(
+        overrides.results
+            .map((override) => override.option_id)
+            .filter((id): id is string => Boolean(id) && !knownOptionIds.has(id!)),
+    )];
+    if (missingOptionIds.length) {
+        let crossOptions: RoutineOption[] = [];
+        if (effectiveTerm === LEGACY_TERM) {
+            // Legacy ids are legacy:PROG:SEM:SECTION:CODE; load
+            // each distinct program/semester pair once (indexed
+            // routine_slots slice) and keep only the wanted ids.
+            const pairs = new Map<string, { program: string; semester: number }>();
+            for (const id of missingOptionIds) {
+                const parts = id.split(':');
+                const semesterNo = Number(parts[2]);
+                if (parts[0] !== 'legacy' || !parts[1] || !Number.isInteger(semesterNo)) continue;
+                pairs.set(`${parts[1]}:${semesterNo}`, { program: parts[1], semester: semesterNo });
+            }
+            const wanted = new Set(missingOptionIds);
+            for (const pair of pairs.values()) {
+                const pairOptions = await loadLegacyOptions(c.env.gpa_db, pair.program, pair.semester);
+                crossOptions.push(...pairOptions.filter((option) => wanted.has(option.id)));
+            }
+        } else {
+            crossOptions = await loadRoutineOptionsByIds(c.env.gpa_db, effectiveTerm, missingOptionIds);
+        }
+        options = [...options, ...crossOptions];
+    }
     const optionsById = new Map(options.map((option) => [option.id, option]));
     const overrideByCourse = new Map(overrides.results.map((override) => [override.course_code, override]));
     const groups: Array<{ option: RoutineOption; status: 'default' | 'added' | 'edited' | 'dropped' }> = [];

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatStudentHubTime, type StudentHubExam, type StudentHubTask } from '@/lib/studentHubApi';
+import { fetchRoutineOptions, formatStudentHubTime, type StudentHubExam, type StudentHubTask } from '@/lib/studentHubApi';
 import type {
   ActiveRoutineGroup,
   MakeupClass,
@@ -243,10 +243,27 @@ export default function TimetableTab({
   const [selectedCourse, setSelectedCourse] = useState('');
   const [actionError, setActionError] = useState('');
   const [busyAction, setBusyAction] = useState(false);
+  // Full catalogue for Add/Edit (issue #53): schedule.options is
+  // only the student's own program/semester. Fetched on first
+  // editor open (Add, Edit, or openAddSignal — all set
+  // editorMode), never on Home load; until it lands, or if it
+  // fails, the editor falls back to the narrow schedule list.
+  const [fullOptions, setFullOptions] = useState<RoutineOptionGroup[] | null>(null);
+  const [optionsError, setOptionsError] = useState(false);
 
   useEffect(() => {
     if (openAddSignal) setEditorMode('add');
   }, [openAddSignal]);
+
+  useEffect(() => {
+    if (!editorMode || fullOptions) return;
+    let cancelled = false;
+    setOptionsError(false);
+    fetchRoutineOptions()
+      .then((options) => { if (!cancelled) setFullOptions(options); })
+      .catch(() => { if (!cancelled) setOptionsError(true); });
+    return () => { cancelled = true; };
+  }, [editorMode, fullOptions]);
 
   useEffect(() => {
     const el = stripRef.current;
@@ -453,7 +470,10 @@ export default function TimetableTab({
   // the empty "No classes" card goes away from Calendar.
   const hideEmptyClasses = !selectedSlots.length
     && allClassesPermanentlyOffBefore(schedule.slots, schedule.classExceptions ?? [], selectedDate);
-  const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
+  const availableCourses = useMemo(
+    () => groupOptions(fullOptions ?? schedule.options ?? []),
+    [fullOptions, schedule.options],
+  );
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
   const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
@@ -626,6 +646,14 @@ export default function TimetableTab({
               <Icon name="close" className="h-[18px] w-[18px]" />
             </button>
           </div>
+
+          {!fullOptions && (
+            <p role="status" className="text-[11px] text-[#667085]">
+              {optionsError
+                ? "Couldn't load all courses — showing your program's courses. Close and reopen to retry."
+                : 'Loading all courses…'}
+            </p>
+          )}
 
           {editorMode === 'edit' && !selectedCourse ? (
             <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-1">

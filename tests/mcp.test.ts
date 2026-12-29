@@ -213,10 +213,16 @@ function fakeDb() {
           && variants.includes(String(x.section).toUpperCase())) };
       }
       if (sql.includes('FROM routine_slots')) return { results: state.slots };
-      if (sql.includes('GROUP BY course_code')) {
+      if (sql.includes('GROUP BY p.course_code, p.campus') || sql.includes('GROUP BY course_code, campus')) {
         const counts = new Map<string, number>();
-        for (const paper of state.papers) counts.set(paper.course_code, (counts.get(paper.course_code) ?? 0) + 1);
-        return { results: [...counts].map(([course_code, n]) => ({ course_code, n })) };
+        for (const paper of state.papers) {
+          const key = `${paper.course_code}|${paper.campus ?? 'Islamabad'}`;
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return { results: [...counts].map(([key, n]) => {
+          const [course_code, campus] = key.split('|');
+          return { course_code, campus, n, course_name: null };
+        }) };
       }
       if (sql.includes('FROM papers WHERE course_code IN')) {
         return { results: state.papers.filter((paper) => args.includes(paper.course_code)) };

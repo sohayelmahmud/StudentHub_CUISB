@@ -21,22 +21,24 @@ test('expression indexes cover the UPPER/LOWER filters that full-scanned', () =>
         'class_exceptions (UPPER(program), semester, start_date, start_time)',
         'tasks (scope, created_by, due_at)',
         'tasks (scope, program, semester, section, due_at)',
+        'mcp_activity (created_at)',
     ]) assert.ok(all.includes(needle), needle);
     assert.ok(DB_INDEXES.every((sql) => sql.startsWith('CREATE INDEX IF NOT EXISTS')));
     assert.equal(new Set(DB_INDEXES).size, DB_INDEXES.length);
 });
 
-test('migration 0032 carries the runtime list minus runtime-only tables', () => {
-    const migration = read('migrations/0032_d1_indexes.sql');
-    // post_id / teachers / teacher_courses / teacher_id exist
-    // only via runtime ensures, so a migration-built database
-    // cannot index them yet; the runtime ensure covers them.
-    const runtimeOnly = ['idx_course_materials_post', 'idx_course_materials_feed',
-        'idx_teachers_lower_name', 'idx_teacher_courses_upper_course', 'idx_routine_slots_teacher',
-        // already created by migration 0030 itself
-        'idx_user_paper_opens_paper', 'idx_papers_cached'];
+test('migrations 0032 + 0034 carry the runtime list', () => {
+    const migration = read('migrations/0032_d1_indexes.sql')
+        + read('migrations/0034_runtime_schema_audit.sql');
+    // 0034 records the runtime-only tables/columns (post_id,
+    // teachers, teacher_courses, teacher_id) and the indexes on
+    // them, plus idx_papers_cached and idx_mcp_activity_created_at,
+    // so the whole list is in migrations now. Only exception:
+    // idx_user_paper_opens_paper, created by migration 0030 itself
+    // (multi-line, so the exact-string check cannot see it).
+    const elsewhere = ['idx_user_paper_opens_paper'];
     for (const sql of DB_INDEXES) {
-        if (runtimeOnly.some((name) => sql.includes(name))) continue;
+        if (elsewhere.some((name) => sql.includes(name))) continue;
         assert.ok(migration.includes(`${sql};`), sql);
     }
 });
@@ -58,7 +60,7 @@ test('ensureDbIndexes runs once per database and survives missing tables', async
 
 test('hot lists are KV-cached and mutations clear the cache', () => {
     const papers = read('src/worker/routes/papers.ts');
-    assert.match(papers, /papers:all-courses:v1/);
+    assert.match(papers, /papers:all-courses:v2/);
     assert.match(papers, /clearAllCoursesCache\(c\.env\)/);
     const materials = read('src/worker/routes/materials.ts');
     assert.match(materials, /materials:counts:v1/);

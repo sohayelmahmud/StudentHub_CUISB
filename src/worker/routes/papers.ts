@@ -4,6 +4,7 @@ import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
+import { DEFAULT_CAMPUS, campusShort, normalizeCampus } from '../../shared/campuses.ts';
 import {
     loadStorageSettings, maybeWarmCache, shouldCache, writeCacheCopy,
 } from '../storageSettings.ts';
@@ -45,6 +46,15 @@ export async function ensurePapersSchema(db: D1Database): Promise<void> {
                 opened_at TEXT NOT NULL, PRIMARY KEY (user_id, paper_id))`,
             `CREATE INDEX IF NOT EXISTS idx_user_paper_opens_paper
                 ON user_paper_opens (paper_id)`,
+            // Campus + version (Jim, 29 Dec 2026; migration 0033):
+            // existing rows are all Islamabad v1, which is exactly
+            // what the column defaults stamp on them.
+            `ALTER TABLE papers ADD COLUMN campus TEXT NOT NULL DEFAULT 'Islamabad'`,
+            `ALTER TABLE papers ADD COLUMN version INTEGER NOT NULL DEFAULT 1`,
+            // Upload identity lookup (same course/term/type/title/
+            // campus -> next version) searches, never scans.
+            `CREATE INDEX IF NOT EXISTS idx_papers_identity
+                ON papers (course_code, term, type, campus)`,
         ]) { try { await db.prepare(sql).run(); } catch { /* exists / no papers table yet */ } }
         ensuredDbs.add(db);
     } catch (e) { console.error('papers ensure failed', e); }
@@ -52,6 +62,7 @@ export async function ensurePapersSchema(db: D1Database): Promise<void> {
 
 type PaperRow = {
     id: number; course_code: string; term: string; type: string;
+    title?: string | null; campus?: string | null; version?: number | null;
     file_key: string; size_bytes: number | null;
     storage_provider: string | null; storage_key: string | null;
     is_cached: number | null;
@@ -64,7 +75,7 @@ const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
 // (29 Dec 2026 D1 limit). KV-cached; upload/delete clear the
 // key so a new paper still shows at once, TTL is only a net
 // for catalogue renames done outside this Worker.
-const ALL_COURSES_CACHE_KEY = 'papers:all-courses:v1';
+const ALL_COURSES_CACHE_KEY = 'papers:all-courses:v2';
 async function clearAllCoursesCache(env: Env): Promise<void> {
     try { await env.PAPERS?.delete(ALL_COURSES_CACHE_KEY); } catch { /* TTL net */ }
 }
@@ -78,33 +89,53 @@ function parseCodes(raw: string | undefined): string[] {
 // -> papers for those courses + counts for every course that has papers
 //    (for the "all courses" list). Empty when the table is missing.
 paperRoutes.get('/api/studenthub/papers', async (c) => {
+    await ensurePapersSchema(c.env.gpa_db);
     const codes = parseCodes(c.req.query('codes'));
         { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
     try {
-        type AllCourse = { courseCode: string; count: number; courseName: string | null };
+        // campusCounts: per-campus paper counts so the campus
+        // filter (Jim, 29 Dec 2026) shows right counts and hides
+        // courses with none of that campus before their papers load.
+        type AllCourse = { courseCode: string; count: number; courseName: string | null; campusCounts: Record<string, number> };
         let allCourses: AllCourse[] | null = null;
         try {
             const cached = await c.env.PAPERS?.get(ALL_COURSES_CACHE_KEY, 'json') as AllCourse[] | null;
             if (Array.isArray(cached)) allCourses = cached;
         } catch { /* cache unreadable; D1 below is the truth */ }
         if (!allCourses) {
+            // One grouped pass over papers (~400 rows) per KV miss,
+            // same scan as before with campus in the GROUP BY; the
+            // preset join stays on its expression index.
             const all = await c.env.gpa_db
-                .prepare(`SELECT p.course_code, COUNT(*) AS n, MAX(pr.name) AS course_name
+                .prepare(`SELECT p.course_code, p.campus, COUNT(*) AS n, MAX(pr.name) AS course_name
                           FROM papers p LEFT JOIN preset_courses pr
                             ON UPPER(pr.code) = UPPER(p.course_code)
-                          GROUP BY course_code ORDER BY p.course_code`)
-                .all<{ course_code: string; n: number; course_name: string | null }>()
+                          GROUP BY p.course_code, p.campus ORDER BY p.course_code`)
+                .all<{ course_code: string; campus: string | null; n: number; course_name: string | null }>()
                 .catch(() => c.env.gpa_db
-                    .prepare('SELECT course_code, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code ORDER BY course_code')
-                    .all<{ course_code: string; n: number; course_name: string | null }>());
-            allCourses = all.results.map((r) => ({
-                courseCode: r.course_code, count: r.n,
-                // Preset catalogue first (DSC300 lives there, not in
-                // the hardcoded list), hardcoded as fallback.
-                courseName: r.course_name
-                    ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
-                    ?? null,
-            }));
+                    .prepare('SELECT course_code, campus, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code, campus ORDER BY course_code')
+                    .all<{ course_code: string; campus: string | null; n: number; course_name: string | null }>());
+            const byCourse = new Map<string, AllCourse>();
+            for (const r of all.results) {
+                let entry = byCourse.get(r.course_code);
+                if (!entry) {
+                    entry = {
+                        courseCode: r.course_code, count: 0,
+                        // Preset catalogue first (DSC300 lives there,
+                        // not in the hardcoded list), hardcoded fallback.
+                        courseName: r.course_name
+                            ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
+                            ?? null,
+                        campusCounts: {},
+                    };
+                    byCourse.set(r.course_code, entry);
+                }
+                entry.count += r.n;
+                const campus = r.campus ?? DEFAULT_CAMPUS;
+                entry.campusCounts[campus] = (entry.campusCounts[campus] ?? 0) + r.n;
+                if (!entry.courseName && r.course_name) entry.courseName = r.course_name;
+            }
+            allCourses = [...byCourse.values()];
             try {
                 await c.env.PAPERS?.put(ALL_COURSES_CACHE_KEY, JSON.stringify(allCourses), { expirationTtl: 3600 });
             } catch { /* next load refills */ }
@@ -114,9 +145,9 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
             const marks = codes.map(() => '?').join(',');
             const rows = await c.env.gpa_db
                 .prepare(
-                    `SELECT id, course_code, term, type, title, size_bytes
+                    `SELECT id, course_code, term, type, title, campus, version, size_bytes
                      FROM papers WHERE course_code IN (${marks})
-                     ORDER BY course_code, term DESC, type`,
+                     ORDER BY course_code, term DESC, type, campus, version`,
                 )
                 .bind(...codes)
                 .all();
@@ -126,6 +157,8 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
                 term: r.term,
                 type: r.type,
                 title: r.title,
+                campus: r.campus ?? DEFAULT_CAMPUS,
+                version: r.version ?? 1,
                 sizeBytes: r.size_bytes,
             }));
         }
@@ -193,6 +226,16 @@ export async function recordPaperOpen(
     }
 }
 
+/** Download name carries campus short form and version, same as
+ *  the card: CSC241-FA25-Final-ISB.pdf, ...-Lhr-v2.pdf. */
+function paperFileName(row: PaperRow): string {
+    const parts = [row.course_code, row.term, row.type,
+        row.title ? row.title.replace(/\s+/g, '') : null,
+        campusShort(row.campus),
+        (row.version ?? 1) > 1 ? `v${row.version}` : null].filter(Boolean);
+    return `${parts.join('-')}.pdf`;
+}
+
 function parseRange(header: string | undefined, size: number): { start: number; end: number } | null {
     const match = header?.match(/^bytes=(\d*)-(\d*)$/);
     if (!match || (!match[1] && !match[2])) return null;
@@ -213,7 +256,7 @@ function parseRange(header: string | undefined, size: number): { start: number; 
 function pdfResponse(
     bytes: Uint8Array, row: PaperRow, rangeHeader: string | undefined,
 ): Response {
-    const filename = `${row.course_code}-${row.term}-${row.type}.pdf`;
+    const filename = paperFileName(row);
     const headers: Record<string, string> = {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="${filename}"`,
@@ -255,7 +298,7 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
     await ensurePapersSchema(c.env.gpa_db);
     const row = await c.env.gpa_db
         .prepare(
-            `SELECT id, course_code, term, type, file_key, size_bytes,
+            `SELECT id, course_code, term, type, title, campus, version, file_key, size_bytes,
                     storage_provider, storage_key, is_cached
              FROM papers WHERE id = ?`,
         )
@@ -283,9 +326,8 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
         }
     };
 
-    // KV popularity cache first. Gated on is_cached so a replace
-    // (which clears the flag) can never serve stale cached bytes
-    // even if the KV delete below it failed.
+    // KV popularity cache first, gated on is_cached so a paper
+    // whose cache copy was dropped never serves stale bytes.
     if (row.is_cached && c.env.PAPERS) {
         const cached = await c.env.PAPERS.get(kvCacheKey(id), 'arrayBuffer').catch(() => null);
         if (cached) {
@@ -324,7 +366,7 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
         if (inline) await inline;
         const headers: Record<string, string> = {
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `inline; filename="${row.course_code}-${row.term}-${row.type}.pdf"`,
+            'Content-Disposition': `inline; filename="${paperFileName(row)}"`,
             'Accept-Ranges': 'bytes',
             'Cache-Control': 'public, max-age=86400',
         };
@@ -349,14 +391,19 @@ function isAdmin(c: { env: { ADMIN_EMAILS?: string }; get: (k: 'user') => { emai
 const uploadPattern = /^([A-Z]{2,4}\d{3}[A-Z]?)-([A-Z]{2}\d{2})-([A-Za-z]+\d?)(?:-([A-Za-z]+\d?))?\.pdf$/i;
 
 // POST /api/admin/papers/upload (multipart, field "files") — owner only.
-// Filename carries the metadata: CODE-TERM-TYPE.pdf
+// Filename carries the metadata: CODE-TERM-TYPE.pdf; the form path
+// sends the same fields plus campus (default Islamabad, bulk and
+// MCP may send campus too).
 // New uploads go to B2 first (random papers/<uuid>.pdf key, like
-// materials); the row records storage_provider/storage_key and
-// file_key stays the logical identity a re-upload replaces by.
-// A B2 failure leaves no DB row (and a replaced paper keeps its
-// old file); other files in the batch still go through.
+// materials); the row records storage_provider/storage_key.
+// Identity is course+term+type+title+campus: a different campus is
+// a different paper, and the same identity again is kept beside
+// the old one as v2, v3, ... (Jim, 29 Dec 2026 — nothing is
+// silently replaced any more). A B2 failure leaves no DB row;
+// other files in the batch still go through.
 // (Replaced logic: uploads used to PUT the bytes into KV at
-// file_key — old papers keep serving from there, dual-read.)
+// file_key, and a re-upload replaced the same file_key row — old
+// papers keep serving from KV, dual-read, and keep their keys.)
 paperRoutes.post('/api/admin/papers/upload', async (c) => {
     if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
     const config = storageConfig(c.env);
@@ -393,6 +440,16 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
                 : titleParts.join('-') || null,
         };
     }
+    // Campus (Jim, 29 Dec 2026): form picker, bulk and MCP may all
+    // send it; absent means Islamabad. A sent-but-unknown campus is
+    // rejected, never silently defaulted.
+    const campusRaw = form.get('campus');
+    const campus = campusRaw === null || String(campusRaw).trim() === ''
+        ? DEFAULT_CAMPUS
+        : normalizeCampus(String(campusRaw));
+    if (!campus) {
+        return c.json({ error: 'Unknown campus. Pick Abbottabad, Attock, Campus Not Identified, Islamabad, Lahore, Sahiwal or Wah.' }, 400);
+    }
     const settings = await loadStorageSettings(c.env.gpa_db);
     const results: { file: string; ok: boolean; message: string }[] = [];
     for (const file of files) {
@@ -412,12 +469,26 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             : m![4] ? m![4][0].toUpperCase() + m![4].slice(1).toLowerCase() : null;
         const quiz = type.match(/^Quiz(\d)$/);
         if (quiz && !formMeta) { title = `Q${quiz[1]}`; type = 'Quiz'; }
-        const key = `${code}/${term}-${type}${title ? '-' + title.replace(/\s+/g, '') : ''}`;
-        const existing = await c.env.gpa_db
-            .prepare('SELECT id, storage_provider, storage_key FROM papers WHERE file_key = ?')
-            .bind(key)
-            .first<{ id: number; storage_provider: string | null; storage_key: string | null }>()
-            .catch(() => null);
+        // Next version for this identity. idx_papers_identity
+        // makes this a SEARCH over a handful of rows, not a scan.
+        // Islamabad v1 keeps the pre-campus file_key shape, so
+        // existing keys (and old KV files) never move; other
+        // campuses and v2+ carry the suffix in the key itself.
+        const baseKey = `${code}/${term}-${type}${title ? '-' + title.replace(/\s+/g, '') : ''}`;
+        const keyFor = (version: number) => baseKey
+            + (campus === DEFAULT_CAMPUS ? '' : `-${campusShort(campus)}`)
+            + (version > 1 ? `-v${version}` : '');
+        const nextVersion = async () => {
+            const row = await c.env.gpa_db
+                .prepare(`SELECT COALESCE(MAX(version), 0) AS v FROM papers
+                          WHERE course_code = ? AND term = ? AND type = ?
+                            AND COALESCE(title, '') = COALESCE(?, '')
+                            AND campus = ?`)
+                .bind(code, term, type, title, campus)
+                .first<{ v: number }>()
+                .catch(() => null);
+            return (row?.v ?? 0) + 1;
+        };
         const storageKey = materialStorageKey('papers');
         let fileBytes: Uint8Array | null = null;
         try {
@@ -430,19 +501,32 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             results.push({ file: file.name, ok: false, message: 'Upload failed. Please try again.' });
             continue;
         }
+        let key = '';
+        let newId: number | null = null;
         try {
-            await c.env.gpa_db
-                .prepare(
-                    `INSERT INTO papers (course_code, term, type, title, file_key, size_bytes,
-                                         storage_provider, storage_key, content_type, is_cached)
-                     VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, 'application/pdf', 0)
-                     ON CONFLICT(file_key) DO UPDATE SET
-                         size_bytes = excluded.size_bytes, title = excluded.title,
-                         storage_provider = 'b2', storage_key = excluded.storage_key,
-                         content_type = 'application/pdf', is_cached = 0`,
-                )
-                .bind(code, term, type, title, key, file.size, storageKey)
-                .run();
+            // Plain INSERT, never ON CONFLICT replace. The unique
+            // file_key is the race guard: a simultaneous same-name
+            // upload bumps the version and retries instead of
+            // overwriting the other paper.
+            for (let attempt = 0; attempt < 5 && newId === null; attempt++) {
+                const version = await nextVersion();
+                key = keyFor(version);
+                try {
+                    const inserted = await c.env.gpa_db
+                        .prepare(
+                            `INSERT INTO papers (course_code, term, type, title, campus, version,
+                                                 file_key, size_bytes, storage_provider,
+                                                 storage_key, content_type, is_cached)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'b2', ?, 'application/pdf', 0)`,
+                        )
+                        .bind(code, term, type, title, campus, version, key, file.size, storageKey)
+                        .run();
+                    newId = Number(inserted.meta.last_row_id);
+                } catch (e) {
+                    if (!/unique|constraint/i.test(String((e as Error)?.message ?? e))) throw e;
+                }
+            }
+            if (newId === null) throw new Error('file_key still taken after retries');
         } catch (e) {
             // DB failed after the object landed: remove the orphan
             // so B2 never accumulates files nothing references.
@@ -451,31 +535,9 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             results.push({ file: file.name, ok: false, message: 'Upload failed. Please try again.' });
             continue;
         }
-        if (existing) {
-            // Replace: the new bytes are live, so drop every stale
-            // copy — old B2 object, old durable KV file, and the
-            // popularity cache (is_cached was reset above, so the
-            // cache read is gated off even if a delete fails).
-            // Saved bookmarks and the opener signal stay: same
-            // paper, corrected file.
-            if (existing.storage_provider === 'b2' && existing.storage_key
-                && existing.storage_key !== storageKey) {
-                await deleteObject(config, existing.storage_key).catch(() => undefined);
-            }
-            if (c.env.PAPERS) {
-                if (existing.storage_provider !== 'b2') {
-                    await c.env.PAPERS.delete(key).catch(() => undefined);
-                }
-                await c.env.PAPERS.delete(kvCacheKey(existing.id)).catch(() => undefined);
-            }
-        }
         if (fileBytes && shouldCache(settings, 0, true)) {
-            const row = await c.env.gpa_db.prepare('SELECT id FROM papers WHERE file_key = ?')
-                .bind(key).first<{ id: number }>().catch(() => null);
-            if (row) {
-                const work = writeCacheCopy(c.env, 'paper', row.id, fileBytes, settings);
-                try { c.executionCtx.waitUntil(work); } catch { void work; }
-            }
+            const work = writeCacheCopy(c.env, 'paper', newId, fileBytes, settings);
+            try { c.executionCtx.waitUntil(work); } catch { void work; }
         }
         results.push({ file: file.name, ok: true, message: key });
     }
@@ -483,17 +545,41 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
     return c.json({ results });
 });
 
-// PATCH /api/admin/papers/:id — owner only, extra title only.
+// PATCH /api/admin/papers/:id — owner only, extra title and campus.
 paperRoutes.patch('/api/admin/papers/:id', async (c) => {
     if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
     await ensurePapersSchema(c.env.gpa_db);
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
-    const body = await c.req.json().catch(() => ({})) as { title?: unknown };
+    const body = await c.req.json().catch(() => ({})) as { title?: unknown; campus?: unknown };
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
-    const result = await c.env.gpa_db.prepare('UPDATE papers SET title = ? WHERE id = ?').bind(title || null, id).run();
-    if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
-    return c.json({ ok: true, title: title || null });
+    const campus = body.campus === undefined ? undefined : normalizeCampus(body.campus);
+    if (body.campus !== undefined && !campus) {
+        return c.json({ error: 'Unknown campus. Pick Abbottabad, Attock, Campus Not Identified, Islamabad, Lahore, Sahiwal or Wah.' }, 400);
+    }
+    const row = await c.env.gpa_db
+        .prepare('SELECT course_code, term, type, campus, version FROM papers WHERE id = ?')
+        .bind(id)
+        .first<{ course_code: string; term: string; type: string; campus: string; version: number }>();
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    // Moving a paper onto a campus that already has the same
+    // identity makes it the next version there, never a twin v1.
+    let version = row.version ?? 1;
+    if (campus && campus !== row.campus) {
+        const clash = await c.env.gpa_db
+            .prepare(`SELECT COALESCE(MAX(version), 0) AS v FROM papers
+                      WHERE course_code = ? AND term = ? AND type = ?
+                        AND COALESCE(title, '') = COALESCE(?, '')
+                        AND campus = ? AND id != ?`)
+            .bind(row.course_code, row.term, row.type, title || null, campus, id)
+            .first<{ v: number }>()
+            .catch(() => null);
+        version = Math.max(version, (clash?.v ?? 0) + 1);
+    }
+    await c.env.gpa_db
+        .prepare('UPDATE papers SET title = ?, campus = ?, version = ? WHERE id = ?')
+        .bind(title || null, campus ?? row.campus, version, id).run();
+    return c.json({ ok: true, title: title || null, campus: campus ?? row.campus, version });
 });
 
 // DELETE /api/admin/papers/:id — owner only. Durable copy first
@@ -597,6 +683,7 @@ paperRoutes.post('/api/studenthub/papers/:id/report', async (c) => {
 paperRoutes.get('/api/studenthub/papers/saved', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensurePapersSchema(c.env.gpa_db);
     await c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS user_saved_papers (
       user_id TEXT NOT NULL, paper_id INTEGER NOT NULL, created_at TEXT NOT NULL,
       PRIMARY KEY (user_id, paper_id))`).run();
@@ -607,7 +694,7 @@ paperRoutes.get('/api/studenthub/papers/saved', async (c) => {
     // student no longer takes, which the by-course list never loads.
     const paperRows = await c.env.gpa_db
         .prepare(
-            `SELECT p.id, p.course_code, p.term, p.type, p.title, p.size_bytes
+            `SELECT p.id, p.course_code, p.term, p.type, p.title, p.campus, p.version, p.size_bytes
              FROM user_saved_papers s JOIN papers p ON p.id = s.paper_id
              WHERE s.user_id = ? ORDER BY s.created_at DESC`,
         )
@@ -616,7 +703,8 @@ paperRoutes.get('/api/studenthub/papers/saved', async (c) => {
         saved: rows.results.map((r) => r.paper_id),
         papers: paperRows.results.map((r: any) => ({
             id: r.id, courseCode: r.course_code, term: r.term,
-            type: r.type, title: r.title, sizeBytes: r.size_bytes,
+            type: r.type, title: r.title, campus: r.campus ?? DEFAULT_CAMPUS,
+            version: r.version ?? 1, sizeBytes: r.size_bytes,
         })),
     });
 });

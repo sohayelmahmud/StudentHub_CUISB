@@ -2,8 +2,11 @@ import type { PendingSaved } from '../../../shared/savedPapers';
 import { isActiveAccountOwner } from '../../lib/activeAccount.ts';
 import { ownerScopedKey } from '../../../shared/accountScope.ts';
 import type { StudentHubPaper } from '../../lib/studentHubApi.ts';
+import { normalizeCampusFilter, type CampusFilter } from '../../../shared/campuses.ts';
 const BOOKMARK_KEY = 'studenthub_bookmarked_papers_v1';
 const PAGES_KEY = 'studenthub_paper_pages_v1';
+const ALL_COURSES_KEY = 'studenthub_papers_all_courses_v1';
+const CAMPUS_FILTER_KEY = 'studenthub_papers_campus_filter_v1';
 /** Bookmarks are per account: scope = user id, null = guest (legacy keys).
  * Global keys leaked one account's bookmarks into another on the same
  * phone — unbooking under account B never deleted account A's row, so
@@ -32,6 +35,29 @@ export function rememberPageCount(id: number, pages: number, scope: BookmarkScop
   try { localStorage.setItem(scoped(PAGES_KEY, scope), JSON.stringify({ ...loadPageCounts(scope), [id]: pages })); } catch {}
 }
 
+// All courses toggle (Jim, 29 Dec 2026): remembered per account
+// like the Notes sort choice, so a refresh keeps it as left.
+// Tri-state (#54): null = never toggled, so the page may auto-on
+// when there is nothing of the student's own to show; an explicit
+// false is a real choice and is always respected. The auto-on
+// itself is derived in the page and never saved here.
+export function loadPapersAllCourses(scope: BookmarkScope = null): boolean | null {
+  const value = read<unknown>(scoped(ALL_COURSES_KEY, scope), null);
+  return typeof value === 'boolean' ? value : null;
+}
+export function savePapersAllCourses(scope: BookmarkScope, on: boolean) {
+  try { localStorage.setItem(scoped(ALL_COURSES_KEY, scope), JSON.stringify(on)); } catch {}
+}
+
+// Campus filter (Jim, 29 Dec 2026): remembered per account like
+// the All courses toggle, default All.
+export function loadPapersCampusFilter(scope: BookmarkScope = null): CampusFilter {
+  return normalizeCampusFilter(read<unknown>(scoped(CAMPUS_FILTER_KEY, scope), 'All'));
+}
+export function savePapersCampusFilter(scope: BookmarkScope, filter: CampusFilter) {
+  try { localStorage.setItem(scoped(CAMPUS_FILTER_KEY, scope), JSON.stringify(filter)); } catch {}
+}
+
 export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] | null> {
   // Owner-bound: never deliver account A's saved list into B's UI.
   if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
@@ -45,7 +71,7 @@ export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] 
 }
 export interface SavedPaperRow {
   id: number; courseCode: string; term: string; type: string;
-  title: string; sizeBytes: number;
+  title: string; campus?: string; version?: number; sizeBytes: number;
 }
 /** Saved paper rows (any course), owner-bound like fetchSavedPapers. */
 export async function fetchSavedPaperRows(scope?: BookmarkScope): Promise<SavedPaperRow[] | null> {
