@@ -282,10 +282,10 @@ ownerRoutes.post('/api/owner/cache-type', async (c) => {
     return c.json({ done, remaining: Number(left?.n ?? 0) });
 });
 
-// Papers KV control by exam type and by single paper (Jim,
-// 29 Dec 2026, approved mock): the Papers row in KV by type
-// expands to Mid/Final/Quiz (+Other) warm/delete and a one-paper
-// search. Same rules as cache-type: small batch per call, page
+// Papers KV control by exam type and by one course (Jim,
+// 29 Dec 2026, approved mock; one course, not a single paper):
+// the Papers row in KV by type expands to Mid/Final/Quiz
+// (+Other) warm/delete and a one-course search. Same rules as cache-type: small batch per call, page
 // loops with progress, B2 originals and paper rows untouched,
 // legacy KV-original papers never selected, cache mode Off
 // means no warming, KV max size + budget enforced by
@@ -360,64 +360,62 @@ ownerRoutes.post('/api/owner/cache-paper-type', async (c) => {
     return c.json({ done: result.done, remaining: await papersLeft(c, full, 0) });
 });
 
-// GET /api/owner/papers-search?q= — owner one-paper picker.
-// Matches course, term, type, campus and title; B2 papers only
-// (legacy KV originals have no separate cache copy to control).
-ownerRoutes.get('/api/owner/papers-search', async (c) => {
+// GET /api/owner/courses-search?q= — owner one-course picker.
+// Courses that have B2 papers, matched by code or catalogue
+// name, with that course's paper total / KV cached count /
+// cached bytes. Legacy KV-original papers are not counted
+// (no separate cache copy to control).
+ownerRoutes.get('/api/owner/courses-search', async (c) => {
     if (!isOwner(c)) return forbidden(c);
     const q = (c.req.query('q') ?? '').trim().slice(0, 80);
-    if (!q) return c.json({ papers: [] });
+    if (!q) return c.json({ courses: [] });
     const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
     const rows = await c.env.gpa_db.prepare(
-        `SELECT id, course_code, term, type, title, campus, version,
-                size_bytes, is_cached
-         FROM papers
-         WHERE storage_provider='b2' AND storage_key IS NOT NULL
-           AND (course_code LIKE ? ESCAPE '\\' OR term LIKE ? ESCAPE '\\'
-                OR type LIKE ? ESCAPE '\\' OR campus LIKE ? ESCAPE '\\'
-                OR COALESCE(title,'') LIKE ? ESCAPE '\\'
-                OR (course_code || ' ' || term || ' ' || type) LIKE ? ESCAPE '\\')
-         ORDER BY course_code, term DESC, type, campus, version
+        `SELECT UPPER(p.course_code) AS course_code,
+                MAX(pc.name) AS course_name,
+                COUNT(*) AS total,
+                SUM(CASE WHEN p.is_cached=1 THEN 1 ELSE 0 END) AS cached,
+                COALESCE(SUM(CASE WHEN p.is_cached=1 THEN p.size_bytes ELSE 0 END),0) AS cached_bytes
+         FROM papers p
+         LEFT JOIN preset_courses pc ON UPPER(pc.code) = UPPER(p.course_code)
+         WHERE p.storage_provider='b2' AND p.storage_key IS NOT NULL
+           AND (p.course_code LIKE ? ESCAPE '\\' OR COALESCE(pc.name,'') LIKE ? ESCAPE '\\')
+         GROUP BY UPPER(p.course_code)
+         ORDER BY UPPER(p.course_code)
          LIMIT 20`,
-    ).bind(like, like, like, like, like, like).all()
+    ).bind(like, like).all()
         .catch(() => ({ results: [] as any[] }));
     return c.json({
-        papers: (rows.results ?? []).map((r: any) => ({
-            id: r.id, courseCode: r.course_code, term: r.term, type: r.type,
-            title: r.title ?? null, campus: r.campus ?? 'Islamabad',
-            version: r.version ?? 1, sizeBytes: Number(r.size_bytes ?? 0),
-            cached: r.is_cached === 1,
+        courses: (rows.results ?? []).map((r: any) => ({
+            courseCode: r.course_code, courseName: r.course_name ?? null,
+            total: Number(r.total ?? 0), cached: Number(r.cached ?? 0),
+            cachedBytes: Number(r.cached_bytes ?? 0),
         })),
     });
 });
 
-// POST /api/owner/cache-paper {paperId, action} — one paper only.
-ownerRoutes.post('/api/owner/cache-paper', async (c) => {
+// POST /api/owner/cache-course {courseCode, action} — every
+// paper of one course (Mid+Final+Quiz+Other), same batch loop
+// as cache-paper-type.
+ownerRoutes.post('/api/owner/cache-course', async (c) => {
     if (!isOwner(c)) return forbidden(c);
     if (!c.env.PAPERS) return c.json({ error: 'KV storage not configured' }, 503);
     const body = await c.req.json().catch(() => null);
-    const id = Number(body?.paperId);
+    const code = typeof body?.courseCode === 'string'
+        ? body.courseCode.trim().toUpperCase() : '';
     const action = body?.action;
-    if (!Number.isInteger(id) || id <= 0 || !['delete','warm'].includes(action)) {
-        return c.json({ error: 'Invalid paper or action.' }, 400);
+    if (!/^[A-Z0-9]{3,12}$/.test(code) || !['delete','warm'].includes(action)) {
+        return c.json({ error: 'Invalid course or action.' }, 400);
     }
-    const scope = paperScope(`id=${id}`);
-    const row = await c.env.gpa_db.prepare(
-        `SELECT id, is_cached FROM papers WHERE ${scope}`,
-    ).first().catch(() => null);
-    if (!row) return c.json({ error: 'Paper not found in B2.' }, 404);
+    const full = paperScope(`UPPER(course_code)='${code}'`);
     if (action === 'delete') {
-        const done = await deletePaperKvRows(c, scope, 1);
-        return c.json({ done, cached: false });
+        const done = await deletePaperKvRows(c, full, 20);
+        return c.json({ done, remaining: await papersLeft(c, full, 1) });
     }
-    if (row.is_cached === 1) return c.json({ done: 0, cached: true });
-    const result = await warmPaperRows(c, scope, 1);
+    const result = await warmPaperRows(c, full, 5);
     if (!result) return c.json({ error: 'B2 storage not configured' }, 503);
     if (result.off) return c.json({ error: 'Cache mode is Off — turn it on in Cache settings first.' }, 409);
-    if (result.done === 0) {
-        return c.json({ error: 'Could not warm this paper — it may be over the KV max file size.' }, 422);
-    }
-    return c.json({ done: 1, cached: true });
+    return c.json({ done: result.done, remaining: await papersLeft(c, full, 0) });
 });
 
 // POST /api/owner/migrate-old-papers — copy old KV papers to B2,
