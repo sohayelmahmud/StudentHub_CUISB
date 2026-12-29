@@ -934,6 +934,10 @@ export type StudentHubPaper = {
   term: string;
   type: string;
   title: string | null;
+  // Optional only so pre-campus cached rows still typecheck;
+  // the server always sends both now (default Islamabad v1).
+  campus?: string;
+  version?: number;
   sizeBytes: number | null;
 };
 

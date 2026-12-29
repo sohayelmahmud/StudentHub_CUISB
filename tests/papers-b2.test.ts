@@ -1,6 +1,6 @@
 // Past papers on B2: new uploads B2-first (never KV), old KV
 // papers dual-read, KV popularity cache at 3 distinct signed-in
-// openers (30-day TTL, KV-first, Range), replace/delete
+// openers (30-day TTL, KV-first, Range), v2-keep/delete
 // invalidation, guest/owner guards unchanged. Fake B2 + KV only.
 //   node --test tests/papers-b2.test.ts
 import assert from 'node:assert/strict';
@@ -227,7 +227,7 @@ test('new upload lands in B2 only and serves guest + Range', async () => {
     const guest = await req(env, null, `/api/studenthub/papers/${row.id}/file`);
     assert.equal(guest.status, 200);
     assert.equal(guest.headers.get('Content-Type'), 'application/pdf');
-    assert.match(guest.headers.get('Content-Disposition'), /CSC241-FA25-Final\.pdf/);
+    assert.match(guest.headers.get('Content-Disposition'), /CSC241-FA25-Final-ISB\.pdf/);
     assert.equal(await guest.text(), new TextDecoder().decode(PDF));
 
     const ranged = await req(env, null, `/api/studenthub/papers/${row.id}/file`,
@@ -382,16 +382,18 @@ test('B2 upload failure leaves no DB row; guards unchanged', async () => {
   } finally { b2.restore(); }
 });
 
-// ─── Replace invalidation ────────────────────────────────────────
+// ─── Same name again: kept as v2, never replaced (Jim, 29 Dec) ──
 
-test('re-upload replaces B2 object + KV cache, keeps saved/openers', async () => {
+test('re-upload keeps both: old row/file/cache/bookmark untouched, new is v2', async () => {
   const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
     await uploadOne(env, owner);
     const before = h.one('SELECT * FROM papers');
-    // Promote + bookmark, so replace has stale copies to clear.
+    assert.equal(before.campus, 'Islamabad');
+    assert.equal(before.version, 1);
+    // Promote + bookmark the first paper.
     for (const s of ['stu1', 'stu2', 'stu3']) {
       await req(env, addUser(h, s), `/api/studenthub/papers/${before.id}/file`);
     }
@@ -403,46 +405,58 @@ test('re-upload replaces B2 object + KV cache, keeps saved/openers', async () =>
     });
 
     await uploadOne(env, owner, 'CSC241-FA25-Final.pdf', PDF2);
-    const after = h.one('SELECT * FROM papers');
-    assert.equal(after.id, before.id, 'same paper row');
-    assert.notEqual(after.storage_key, before.storage_key);
-    assert.equal(after.is_cached, 0);
-    assert.equal(after.size_bytes, PDF2.length);
-    assert.ok(!b2.objects.has(before.storage_key), 'old B2 object deleted');
-    assert.ok(b2.objects.has(after.storage_key));
-    assert.ok(!kv.store.has(`paper:${before.id}`), 'stale KV cache deleted');
+    const rows = h.sqlite.prepare('SELECT * FROM papers ORDER BY version').all();
+    assert.equal(rows.length, 2, 'both papers kept');
+    assert.equal(rows[0].id, before.id);
+    assert.equal(rows[0].storage_key, before.storage_key, 'old file untouched');
+    assert.ok(b2.objects.has(before.storage_key));
+    assert.ok(kv.store.has(`paper:${before.id}`), 'old KV cache untouched');
+    assert.equal(rows[1].version, 2);
+    assert.equal(rows[1].file_key, 'CSC241/FA25-Final-v2');
+    assert.equal(rows[1].campus, 'Islamabad');
+    assert.ok(b2.objects.has(rows[1].storage_key));
     assert.equal(h.one('SELECT COUNT(*) AS n FROM user_saved_papers').n, 1,
-      'bookmark survives a corrected re-upload');
+      'bookmark still on the first paper');
     assert.equal(h.one('SELECT COUNT(*) AS n FROM user_paper_opens').n, 3);
 
-    const served = await req(env, null, `/api/studenthub/papers/${before.id}/file`);
-    assert.equal(await served.text(), new TextDecoder().decode(PDF2));
+    const servedOld = await req(env, null, `/api/studenthub/papers/${before.id}/file`);
+    assert.equal(await servedOld.text(), new TextDecoder().decode(PDF));
+    const servedNew = await req(env, null, `/api/studenthub/papers/${rows[1].id}/file`);
+    assert.equal(await servedNew.text(), new TextDecoder().decode(PDF2));
+    assert.match(servedNew.headers.get('Content-Disposition'), /CSC241-FA25-Final-ISB-v2\.pdf/);
 
-    // Failed replace keeps the live file untouched.
+    // Third upload of the same name is v3.
+    await uploadOne(env, owner, 'CSC241-FA25-Final.pdf', PDF);
+    const v3 = h.one('SELECT * FROM papers WHERE version = 3');
+    assert.equal(v3.file_key, 'CSC241/FA25-Final-v3');
+
+    // Failed upload adds no row and leaves every live file alone.
     b2.state.failPut = true;
     const failed = await (await uploadPapers(env, owner,
       [{ name: 'CSC241-FA25-Final.pdf', bytes: PDF }])).json();
     assert.equal(failed.results[0].ok, false);
     b2.state.failPut = false;
-    assert.equal(h.one('SELECT storage_key FROM papers').storage_key, after.storage_key);
-    const still = await req(env, null, `/api/studenthub/papers/${before.id}/file`);
-    assert.equal(await still.text(), new TextDecoder().decode(PDF2));
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM papers').n, 3);
   } finally { b2.restore(); }
 });
 
-test('re-uploading an old KV paper moves it to B2 and drops the KV file', async () => {
+test('re-uploading an old KV paper keeps it and adds a B2 v2 beside it', async () => {
   const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
     const id = insertOldKvPaper(h, kv);
     await uploadOne(env, owner, 'CSC102-FA24-Mid.pdf', PDF2);
-    const row = h.one('SELECT * FROM papers WHERE id = ?', id);
-    assert.equal(row.storage_provider, 'b2');
-    assert.match(row.storage_key, /^papers\//);
-    assert.ok(!kv.store.has('CSC102/FA24-Mid'), 'old durable KV copy deleted');
-    assert.ok(b2.objects.has(row.storage_key));
-    const served = await req(env, null, `/api/studenthub/papers/${id}/file`);
+    const old = h.one('SELECT * FROM papers WHERE id = ?', id);
+    assert.equal(old.storage_provider, 'kv', 'old paper untouched');
+    assert.equal(old.campus, 'Islamabad', 'existing rows are ISB');
+    assert.equal(old.version, 1);
+    assert.ok(kv.store.has('CSC102/FA24-Mid'), 'old durable KV copy kept');
+    const v2 = h.one('SELECT * FROM papers WHERE version = 2');
+    assert.equal(v2.storage_provider, 'b2');
+    assert.equal(v2.file_key, 'CSC102/FA24-Mid-v2');
+    assert.ok(b2.objects.has(v2.storage_key));
+    const served = await req(env, null, `/api/studenthub/papers/${v2.id}/file`);
     assert.equal(await served.text(), new TextDecoder().decode(PDF2));
   } finally { b2.restore(); }
 });

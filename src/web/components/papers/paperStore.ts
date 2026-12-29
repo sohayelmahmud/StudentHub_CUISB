@@ -4,6 +4,7 @@ import { ownerScopedKey } from '../../../shared/accountScope.ts';
 import type { StudentHubPaper } from '../../lib/studentHubApi.ts';
 const BOOKMARK_KEY = 'studenthub_bookmarked_papers_v1';
 const PAGES_KEY = 'studenthub_paper_pages_v1';
+const ALL_COURSES_KEY = 'studenthub_papers_all_courses_v1';
 /** Bookmarks are per account: scope = user id, null = guest (legacy keys).
  * Global keys leaked one account's bookmarks into another on the same
  * phone — unbooking under account B never deleted account A's row, so
@@ -32,6 +33,15 @@ export function rememberPageCount(id: number, pages: number, scope: BookmarkScop
   try { localStorage.setItem(scoped(PAGES_KEY, scope), JSON.stringify({ ...loadPageCounts(scope), [id]: pages })); } catch {}
 }
 
+// All courses toggle (Jim, 29 Dec 2026): remembered per account
+// like the Notes sort choice, so a refresh keeps it as left.
+export function loadPapersAllCourses(scope: BookmarkScope = null): boolean {
+  return read<boolean>(scoped(ALL_COURSES_KEY, scope), false) === true;
+}
+export function savePapersAllCourses(scope: BookmarkScope, on: boolean) {
+  try { localStorage.setItem(scoped(ALL_COURSES_KEY, scope), JSON.stringify(on)); } catch {}
+}
+
 export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] | null> {
   // Owner-bound: never deliver account A's saved list into B's UI.
   if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
@@ -45,7 +55,7 @@ export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] 
 }
 export interface SavedPaperRow {
   id: number; courseCode: string; term: string; type: string;
-  title: string; sizeBytes: number;
+  title: string; campus?: string; version?: number; sizeBytes: number;
 }
 /** Saved paper rows (any course), owner-bound like fetchSavedPapers. */
 export async function fetchSavedPaperRows(scope?: BookmarkScope): Promise<SavedPaperRow[] | null> {

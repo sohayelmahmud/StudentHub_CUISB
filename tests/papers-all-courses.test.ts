@@ -17,8 +17,9 @@ test('papers has the Notes All-courses switch and search', () => {
   assert.match(page, /notes-all-toggle-knob/);
   assert.match(page, /placeholder="Search courses…"/);
   assert.doesNotMatch(page, /Show all/);
-  // Toggling clears the query, like Notes.
-  assert.match(page, /setShowAll\(\(prev\) => !prev\);\s*setCourseQuery\(''\);/);
+  // Toggling clears the query, like Notes, and is remembered
+  // across refresh (Jim, 29 Dec 2026).
+  assert.match(page, /setShowAll\(next\);\s*savePapersAllCourses\(userId \?\? null, next\);\s*setCourseQuery\(''\);/);
 });
 
 test('search pool dedupes and marks my course', () => {
@@ -63,5 +64,8 @@ test('papers list is never HTTP-cached, counts fresh after upload', () => {
 test('All courses click loads all other courses at once', () => {
   assert.match(page, /loadAllOtherCourses/);
   assert.match(page, /fetchStudentHubPapers\(chunk\)/);
-  assert.match(page, /if \(!showAll\) loadAllOtherCourses\(\);/);
+  // Turning it on loads them; the choice is remembered across
+  // refresh and a restored ON loads them too (Jim, 29 Dec 2026).
+  assert.match(page, /if \(next\) loadAllOtherCourses\(\);/);
+  assert.match(page, /savePapersAllCourses\(userId \?\? null, next\)/);
 });

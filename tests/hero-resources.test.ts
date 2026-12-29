@@ -41,7 +41,7 @@ test('hero resource card has a dedicated surface in every theme and mode', () =>
   assert.match(css, /html\[data-mode="dark"\] \.hero-resource-card/);
   assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.hero-resource-card/);
   assert.match(css, /\.hero-resource-tile \{/);
-  assert.match(read('public/sw.js'), /studenthub-shell-v147/);
+  assert.match(read('public/sw.js'), /studenthub-shell-v148/);
 });
 
 test('Home greeting keeps natural spacing, date justified, header gaps, sizes unchanged', () => {

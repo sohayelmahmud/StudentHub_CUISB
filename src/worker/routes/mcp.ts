@@ -7,6 +7,7 @@ import {
 } from '../mcpTokens.ts';
 import { getCrSections, isOwner } from '../cr.ts';
 import { attendanceResult } from '../../shared/attendance.ts';
+import { normalizeCampus } from '../../shared/campuses.ts';
 import { DEFAULT_ATTENDANCE, validateAttendance, validateTargetGpa } from '../../shared/preferences.ts';
 import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget } from '../../shared/targetGpa.ts';
 import {
@@ -414,6 +415,15 @@ function paperForm(args: any): FormData {
     if (bytes.length === 0) throw new ToolError('fileBase64 is empty');
     const form = new FormData();
     form.set('files', new File([bytes], name, { type: 'application/pdf' }));
+    // Campus optional, default Islamabad server-side; an unknown
+    // campus is rejected here, never silently defaulted.
+    if (args?.campus !== undefined && String(args.campus).trim() !== '') {
+        const campus = normalizeCampus(args.campus);
+        if (!campus) {
+            throw new ToolError('campus must be Abbottabad, Attock, Campus Not Identified, Islamabad, Lahore, Sahiwal or Wah (short forms Atd, Atk, Unknown, ISB, Lhr, Swl, Wah also work)');
+        }
+        form.set('campus', campus);
+    }
     return form;
 }
 
@@ -917,10 +927,11 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'upload_paper', scope: 'papers:write',
-        description: 'Upload one past paper PDF. Owner only. fileName carries the metadata: CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf or CSC102-SP26-Quiz2.pdf; re-uploading the same name replaces that paper. Give fileName+fileBase64.',
+        description: 'Upload one past paper PDF. Owner only. fileName carries the metadata: CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf or CSC102-SP26-Quiz2.pdf. campus says which campus the question came from (default Islamabad); the same paper from another campus is kept as a different paper, and re-uploading the same name+campus keeps both, the new one as v2, v3, ... Give fileName+fileBase64.',
         inputSchema: obj({
             fileName: str('CODE-TERM-TYPE.pdf, e.g. CSC241-FA25-Final.pdf'),
             fileBase64: str('PDF contents, base64-encoded'),
+            campus: str('Campus name or short form: Abbottabad/Atd, Attock/Atk, Campus Not Identified/Unknown, Islamabad/ISB (default), Lahore/Lhr, Sahiwal/Swl, Wah'),
         }, ['fileName', 'fileBase64']),
         run: async (ctx, args) => {
             const data = await must(ctx, 'POST', '/api/admin/papers/upload', paperForm(args));

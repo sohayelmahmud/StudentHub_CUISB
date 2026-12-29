@@ -14,7 +14,8 @@ import {
   fetchMaterialCounts, fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark, loadCachedCounts, saveCachedCounts,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadPendingMaterialSaved,
-  loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
+  loadNotesAllCourses, loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
+  saveNotesAllCourses,
   rememberRecentMaterial,
   saveCachedMaterials, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
@@ -60,7 +61,9 @@ export default function NotesPage({
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [counts, setCounts] = useState<MaterialCourseCounts[]>(() => loadCachedCounts(userId));
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  // Restored as left (Jim, 29 Dec 2026): refresh keeps the toggle.
+  const [showAll, setShowAll] = useState(() => loadNotesAllCourses(userId));
+  useEffect(() => { setShowAll(loadNotesAllCourses(userId)); }, [userId]);
   const [courseQuery, setCourseQuery] = useState('');
   const [toast, setToast] = useState('');
   useEffect(() => { setBookmarks(loadMaterialBookmarks(userId)); }, [userId]);
@@ -479,7 +482,9 @@ export default function NotesPage({
                 aria-checked={showAll}
                 aria-label="All courses"
                 onClick={() => {
-                  setShowAll((prev) => !prev);
+                  const next = !showAll;
+                  setShowAll(next);
+                  saveNotesAllCourses(userId, next);
                   setCourseQuery('');
                 }}
                 className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}

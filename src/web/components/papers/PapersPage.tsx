@@ -7,11 +7,13 @@ import {
 import { Card, Icon, Skeleton } from '../shared';
 import ExpandableSearch from '../shared/ExpandableSearch';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
-import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import OverlayPicker from '../shared/OverlayPicker';
+import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPapersAllCourses, loadPendingSaved, markBookmarksSynced, savePapersAllCourses, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { searchNotesCourses } from '@shared/materials';
+import { CAMPUSES, DEFAULT_CAMPUS, campusShort } from '@shared/campuses';
 
 export { loadRecentPapers, rememberRecentPaper } from './paperStore';
 
@@ -170,7 +172,9 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
             </span>
           </span>
           <span className="block truncate text-[11px] text-[#667085]">
-            {[showCourse ? paper.term : null, pages ? `${pages}p` : null].filter(Boolean).join(' - ')}
+            {[showCourse ? paper.term : null, campusShort(paper.campus),
+              (paper.version ?? 1) > 1 ? `v${paper.version}` : null,
+              pages ? `${pages}p` : null].filter(Boolean).join(' - ')}
           </span>
         </span>
       </button>
@@ -333,6 +337,9 @@ export default function PapersPage({
   const [formQuizNo, setFormQuizNo] = useState('');
   const [formExtra, setFormExtra] = useState<'' | 'Solved' | 'Lab'>('');
   const [formExtraText, setFormExtraText] = useState('');
+  // Campus picker (Jim, 29 Dec 2026): Islamabad preselected, so
+  // the common upload needs no extra tap.
+  const [formCampus, setFormCampus] = useState<string>(DEFAULT_CAMPUS);
   const handleFiles = async () => {
     const files = stagedFiles;
     if (files.length === 0) return;
@@ -349,6 +356,7 @@ export default function PapersPage({
         if (formType === 'Quiz' && formQuizNo) form.append('quizNo', formQuizNo);
         if (formExtra) form.append('extra', formExtra);
         if (formExtraText.trim()) form.append('extraText', formExtraText.trim());
+        form.append('campus', formCampus);
       }
       const res = await fetch('/api/admin/papers/upload', { method: 'POST', body: form });
       const data = await res.json().catch(() => ({})) as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
@@ -434,7 +442,10 @@ export default function PapersPage({
     setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
     window.setTimeout(() => setToast(''), 1800);
   };
-  const [showAll, setShowAll] = useState(false);
+  // Restored as left (Jim, 29 Dec 2026): refresh keeps the toggle,
+  // and the effect below loads the other courses when it restores ON.
+  const [showAll, setShowAll] = useState(() => loadPapersAllCourses(userId ?? null));
+  useEffect(() => { setShowAll(loadPapersAllCourses(userId ?? null)); }, [userId]);
   const [courseQuery, setCourseQuery] = useState('');
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
@@ -496,6 +507,19 @@ export default function PapersPage({
         .catch(() => {});
     }
   };
+
+  // Restored ON (or the catalogue arriving after restore): load
+  // every other course once per code set, same as tapping it on.
+  const allLoadedFor = useRef('');
+  useEffect(() => {
+    if (!showAll) { allLoadedFor.current = ''; return; }
+    const codesKey = otherCourses.map((c) => c.courseCode).join(',');
+    if (!codesKey || allLoadedFor.current === codesKey) return;
+    allLoadedFor.current = codesKey;
+    loadAllOtherCourses();
+    // loadAllOtherCourses reads otherCourses, covered by codesKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAll, otherCourses]);
 
   const toggle = (code: string) => {
     if (expanded === code) {
@@ -591,6 +615,12 @@ export default function PapersPage({
                 className={`flex-1 rounded-full px-2 py-1.5 text-xs font-semibold ${formExtra === extra ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>{label}</button>
             ))}
           </div>
+          <OverlayPicker label="Campus" plain hideLabel value={formCampus}
+            placeholder="Campus" onChange={setFormCampus}
+            options={CAMPUSES.map((campus) => ({
+              value: campus.name,
+              label: `${campus.name} · ${campus.short}`,
+            }))} />
           <input value={formExtraText} onChange={(e) => setFormExtraText(e.target.value)}
             aria-label="Extra title, e.g. teacher name" placeholder="Extra title (teacher name, optional)"
             className="w-full rounded-xl border border-[#dce4f2] px-3 py-2 text-sm text-[#172235] outline-none" style={{ minHeight: 0 }} />
@@ -653,8 +683,10 @@ export default function PapersPage({
                 aria-checked={showAll}
                 aria-label="All courses"
                 onClick={() => {
-                  if (!showAll) loadAllOtherCourses();
-                  setShowAll((prev) => !prev);
+                  const next = !showAll;
+                  if (next) loadAllOtherCourses();
+                  setShowAll(next);
+                  savePapersAllCourses(userId ?? null, next);
                   setCourseQuery('');
                 }}
                 className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}

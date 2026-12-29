@@ -1,5 +1,9 @@
 # Work log — everything
 
+## 29 Dec 2026
+
+- **Paper campus + v2 keep + All courses toggle remembered (Jim)**: past papers carry which campus the question came from — Abbottabad (Atd), Attock (Atk), Campus Not Identified (Unknown), Islamabad (ISB, default), Lahore (Lhr), Sahiwal (Swl), Wah. Upload form gets a campus picker preselected to Islamabad; bulk-by-filename and MCP `upload_paper` take an optional campus (name or short form, unknown rejected, absent = Islamabad). Existing papers are all Islamabad v1 via column defaults (migration `0033_papers_campus` + runtime ensure, identity index `idx_papers_identity`); no file_key moved. Same course/term/type/title from another campus is a different paper; the same identity again is kept beside the old one as v2, v3, ... — silent replace is gone from form, bulk, MCP and the owner CLI script (`--campus=` there). Every paper card shows its campus short form, ISB included, with v2+ beside it; viewer title and download name carry both too. Owner Edit in the viewer can fix campus (moving onto an existing identity becomes its next version). Papers and Notes All courses toggles are remembered per account in localStorage like the Notes sort choice, so refresh keeps them as left; Papers restored ON loads the other courses' counts/papers itself. Shell v147 -> v148. Branch `studenthub` only — not deployed.
+
 ## 27 Dec 2026
 
 - **Semester default / back / task right-click (Jim, branch `new-note`)**: default semester is now separate from the viewed semester — tapping a chip only views it, Default in the hold menu saves it per account (local + preference sync), Current shows only on the actual default. GPA chip menu/reorder get the task-list back trap: phone back closes the menu or exits reorder like Done. Task list tabs open the same hold menu on PC right-click (empty Personal menu suppressed); right-click no longer starts the hold timer on chips/tabs. Shell v103 -> v104. Branch `new-note` only — not deployed.
