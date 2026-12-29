@@ -28,3 +28,33 @@ test('storage page has max upload + Save + KV by type warm/delete; cache page do
   // Legacy KV-original papers never selected for delete.
   assert.match(route,/storage_provider='b2'/);
 });
+
+const callPath=(app:any,path:string,body?:any)=>app.request(path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)},env,{waitUntil:()=>{},passThroughOnException:()=>{}});
+
+test('cache-paper-type + cache-paper + papers-search owner only, validate input', async () => {
+  assert.equal((await callPath(appAs(null),'/api/owner/cache-paper-type',{paperType:'Mid',action:'warm'})).status,403);
+  assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-paper-type',{paperType:'Sessional1',action:'warm'})).status,400);
+  const ok=await callPath(appAs('owner@x.test'),'/api/owner/cache-paper-type',{paperType:'Mid',action:'delete'});
+  assert.equal(ok.status,200); assert.deepEqual(await ok.json(),{done:0,remaining:0});
+  assert.equal((await callPath(appAs(null),'/api/owner/cache-paper',{paperId:1,action:'warm'})).status,403);
+  assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-paper',{paperId:0,action:'warm'})).status,400);
+  // Fake DB row exists but no cached rows: delete is a no-op 200.
+  const one=await callPath(appAs('owner@x.test'),'/api/owner/cache-paper',{paperId:7,action:'delete'});
+  assert.equal(one.status,200); assert.deepEqual(await one.json(),{done:0,cached:false});
+  assert.equal((await callPath(appAs(null),'/api/owner/papers-search?q=CSC241')).status,403);
+  const search=await callPath(appAs('owner@x.test'),'/api/owner/papers-search?q=CSC241');
+  assert.equal(search.status,200); assert.deepEqual(await search.json(),{papers:[]});
+});
+
+test('papers row expands to Mid/Final/Quiz + one-paper picker (approved mock)', () => {
+  const owner=readFileSync(new URL('../src/web/components/you/OwnerSection.tsx',import.meta.url),'utf8');
+  for (const needle of [/papersOpen/,/paperTypes/,/One paper/,/Search paper/,/cache-paper-type/,/cache-paper/,/papers-search/,/Not in KV/]) {
+    assert.match(owner,needle);
+  }
+  const route=readFileSync(new URL('../src/worker/routes/owner.ts',import.meta.url),'utf8');
+  // Other bucket for non Mid/Final/Quiz types; B2-only scope.
+  assert.match(route,/ELSE 'Other' END/);
+  assert.match(route,/storage_provider='b2' AND storage_key IS NOT NULL/);
+  // Cache mode Off blocks warming.
+  assert.match(route,/Cache mode is Off/);
+});

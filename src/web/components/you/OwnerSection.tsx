@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackButton, Card, Icon, type IconName } from '../shared';
+import { campusShort } from '../../../shared/campuses';
 
 // Owner section (Jim, 26 Dec 2026): below Teacher info / Visible
 // courses in his profile, like the CR section — a few option rows
@@ -28,7 +29,7 @@ type Overview = {
   fetchedAt: string;
   storage: {
     b2: { actual: boolean; files: number; uniqueFiles: number; originals: { count: number; bytes: number }; pdfs: { count: number; bytes: number }; bytes: number; folders: Array<{ name: string; count: number; bytes: number }>; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
-    kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number }; byType?: Array<{ type: string; total: number; cached: number; cachedBytes: number }> };
+    kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number }; byType?: Array<{ type: string; total: number; cached: number; cachedBytes: number }>; paperTypes?: Array<{ type: string; total: number; cached: number; cachedBytes: number }> };
     db: { bytes: number | null };
   };
   settings: { cacheMode: string; popularityThreshold: number; cacheBudgetMb: number; cacheTtlDays: number; maxUploadMb: number; b2MaxUploadMb: number };
@@ -163,6 +164,70 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
       if (!cacheTypeMsg.includes('could not')) setCacheTypeMsg(action === 'warm' ? `${type} is in KV now.` : `${type} removed from KV.`);
       await load();
     } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
+  };
+
+  // Papers row expands to Mid/Final/Quiz (+Other) and a one-paper
+  // picker (Jim, 29 Dec 2026, approved mock). Same batch-loop
+  // pattern as cacheType above; progress in the same message line.
+  const [papersOpen, setPapersOpen] = useState(false);
+  const [paperBusy, setPaperBusy] = useState('');
+  const [paperQuery, setPaperQuery] = useState('');
+  type PaperPick = { id: number; courseCode: string; term: string; type: string; title: string | null; campus: string; version: number; sizeBytes: number; cached: boolean };
+  const [paperResults, setPaperResults] = useState<PaperPick[]>([]);
+  const [paperPick, setPaperPick] = useState<PaperPick | null>(null);
+  const paperSearchSeq = useRef(0);
+  const searchPapers = async (q: string) => {
+    setPaperQuery(q);
+    const seq = ++paperSearchSeq.current;
+    if (!q.trim()) { setPaperResults([]); return; }
+    try {
+      const res = await fetch(`/api/owner/papers-search?q=${encodeURIComponent(q.trim())}`,
+        { credentials: 'include' });
+      if (!res.ok) throw new Error('Search failed.');
+      const body = await res.json() as { papers: PaperPick[] };
+      if (paperSearchSeq.current === seq) setPaperResults(body.papers);
+    } catch { if (paperSearchSeq.current === seq) setPaperResults([]); }
+  };
+  const cachePaperType = async (paperType: string, action: 'delete' | 'warm') => {
+    if (action === 'delete' && !window.confirm(`Delete all ${paperType} paper copies from KV? B2 originals stay.`)) return;
+    setPaperBusy(`${paperType}-${action}`);
+    setCacheTypeMsg(action === 'warm' ? `Warming ${paperType} papers…` : `Deleting ${paperType} papers from KV…`);
+    try {
+      for (;;) {
+        const res = await fetch('/api/owner/cache-paper-type', {
+          method: 'POST', credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ paperType, action }),
+        });
+        const body = await res.json().catch(() => null) as { done: number; remaining: number; error?: string } | null;
+        if (!res.ok || !body) throw new Error(body?.error ?? 'Failed. Try again.');
+        if (body.remaining === 0) break;
+        if (body.done === 0) { setCacheTypeMsg(`${body.remaining} ${paperType} papers could not be done — tap again to retry.`); break; }
+        setCacheTypeMsg(`${action === 'warm' ? 'Warming' : 'Deleting'} ${paperType} papers… ${body.remaining} left`);
+      }
+      setCacheTypeMsg((msg) => msg.includes('could not') ? msg
+        : action === 'warm' ? `${paperType} papers are in KV now.` : `${paperType} papers removed from KV.`);
+      await load();
+    } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
+    finally { setPaperBusy(''); }
+  };
+  const cacheOnePaper = async (action: 'delete' | 'warm') => {
+    if (!paperPick) return;
+    if (action === 'delete' && !window.confirm('Delete this paper copy from KV? The B2 original stays.')) return;
+    setPaperBusy(`one-${action}`);
+    try {
+      const res = await fetch('/api/owner/cache-paper', {
+        method: 'POST', credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ paperId: paperPick.id, action }),
+      });
+      const body = await res.json().catch(() => null) as { cached: boolean; error?: string } | null;
+      if (!res.ok || !body) throw new Error(body?.error ?? 'Failed. Try again.');
+      setPaperPick({ ...paperPick, cached: body.cached });
+      setCacheTypeMsg(body.cached ? 'This paper is in KV now.' : 'This paper removed from KV.');
+      await load();
+    } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
+    finally { setPaperBusy(''); }
   };
 
   const load = useCallback(async () => {
@@ -357,16 +422,104 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">KV by type</p>
                   <div className="mt-2 grid gap-2">
                     {(data.storage.kv.byType ?? []).map((row) => (
-                      <div key={row.type} className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold capitalize text-[#172235]">{row.type}</p>
-                          <p className="text-xs text-[#667085]">{row.cached} of {row.total} in KV · {fmtBytes(row.cachedBytes)}</p>
+                      <div key={row.type} className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            {row.type === 'papers' ? (
+                              <button type="button" aria-expanded={papersOpen}
+                                onClick={() => setPapersOpen(!papersOpen)}
+                                className="flex items-center gap-1 text-sm font-semibold capitalize text-[#172235]">
+                                {row.type}
+                                <Icon name="chevron" className={`h-3.5 w-3.5 text-[#667085] transition ${papersOpen ? 'rotate-90' : ''}`} />
+                              </button>
+                            ) : (
+                              <p className="text-sm font-semibold capitalize text-[#172235]">{row.type}</p>
+                            )}
+                            <p className="text-xs text-[#667085]">{row.cached} of {row.total} in KV · {fmtBytes(row.cachedBytes)}</p>
+                          </div>
+                          <button type="button" disabled={busy || row.cached >= row.total}
+                            onClick={() => void cacheType(row.type, 'warm')} className={pillBtn}>Warm KV</button>
+                          <button type="button" disabled={busy || row.cached === 0}
+                            onClick={() => void cacheType(row.type, 'delete')}
+                            className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">Delete KV</button>
                         </div>
-                        <button type="button" disabled={busy || row.cached >= row.total}
-                          onClick={() => void cacheType(row.type, 'warm')} className={pillBtn}>Warm KV</button>
-                        <button type="button" disabled={busy || row.cached === 0}
-                          onClick={() => void cacheType(row.type, 'delete')}
-                          className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">Delete KV</button>
+                        {row.type === 'papers' && papersOpen && (
+                          <div className="ml-3.5 mt-2 grid min-w-0 gap-2 border-l-2 border-[#e8edf7] pl-3.5">
+                            {(data.storage.kv.paperTypes ?? [])
+                              .filter((sub) => sub.type !== 'Other' || sub.total > 0)
+                              .map((sub) => (
+                                <div key={sub.type} className="flex items-center gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-[#172235]">{sub.type}</p>
+                                    <p className="text-xs text-[#667085]">{sub.cached} of {sub.total} in KV · {fmtBytes(sub.cachedBytes)}</p>
+                                  </div>
+                                  <button type="button"
+                                    disabled={busy || paperBusy !== '' || sub.cached >= sub.total}
+                                    onClick={() => void cachePaperType(sub.type, 'warm')} className={pillBtn}>
+                                    {paperBusy === `${sub.type}-warm` ? 'Warming…' : 'Warm'}
+                                  </button>
+                                  <button type="button"
+                                    disabled={busy || paperBusy !== '' || sub.cached === 0}
+                                    onClick={() => void cachePaperType(sub.type, 'delete')}
+                                    className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">
+                                    {paperBusy === `${sub.type}-delete` ? 'Deleting…' : 'Delete'}
+                                  </button>
+                                </div>
+                              ))}
+                            <div className="mt-1 min-w-0 rounded-xl border border-[#eef0ec] bg-[#f7f8f5] p-3">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">One paper</p>
+                              <input type="search" value={paperQuery}
+                                onChange={(event) => void searchPapers(event.target.value)}
+                                placeholder="Search paper… CSC241 FA25 Final"
+                                aria-label="Search one paper"
+                                className="mt-2 w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]" />
+                              {paperQuery.trim() && paperResults.length > 0 && (
+                                <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto">
+                                  {paperResults.map((paper) => (
+                                    <button key={paper.id} type="button"
+                                      onClick={() => setPaperPick(paper)}
+                                      className={`min-w-0 break-words rounded-lg px-2.5 py-1.5 text-left text-xs transition ${paperPick?.id === paper.id ? 'bg-[#e8edf7]' : 'hover:bg-[#eef2fa]'}`}>
+                                      <span className="font-semibold text-[#172235]">
+                                        {paper.courseCode} · {paper.term} · {paper.type} · {campusShort(paper.campus)}
+                                        {paper.version > 1 ? ` · v${paper.version}` : ''}
+                                        {paper.title ? ` · ${paper.title}` : ''}
+                                      </span>
+                                      <span className="text-[#667085]"> — {paper.cached ? 'In KV' : 'Not in KV'} · {fmtBytes(paper.sizeBytes)}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {paperQuery.trim() && paperResults.length === 0 && (
+                                <p className="mt-2 text-xs text-[#667085]">No paper matches.</p>
+                              )}
+                              {paperPick && (
+                                <div className="mt-2.5 flex items-center gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-sm font-semibold text-[#172235]">
+                                      {paperPick.courseCode} · {paperPick.term} · {paperPick.type} · {campusShort(paperPick.campus)}
+                                      {paperPick.version > 1 ? ` · v${paperPick.version}` : ''}
+                                    </p>
+                                    <p className="text-xs text-[#667085]">
+                                      {paperPick.cached ? 'In KV' : 'Not in KV'} · {fmtBytes(paperPick.sizeBytes)}
+                                    </p>
+                                  </div>
+                                  <button type="button"
+                                    disabled={busy || paperBusy !== '' || paperPick.cached}
+                                    onClick={() => void cacheOnePaper('warm')}
+                                    className="rounded-full bg-[#16336d] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:opacity-50">
+                                    {paperBusy === 'one-warm' ? 'Warming…' : 'Warm'}
+                                  </button>
+                                  <button type="button"
+                                    disabled={busy || paperBusy !== '' || !paperPick.cached}
+                                    onClick={() => void cacheOnePaper('delete')}
+                                    className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">
+                                    {paperBusy === 'one-delete' ? 'Deleting…' : 'Delete'}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
