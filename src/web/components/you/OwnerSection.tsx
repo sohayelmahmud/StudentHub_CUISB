@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackButton, Card, Icon, type IconName } from '../shared';
-import { campusShort } from '../../../shared/campuses';
 
 // Owner section (Jim, 26 Dec 2026): below Teacher info / Visible
 // courses in his profile, like the CR section — a few option rows
@@ -166,27 +165,28 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
     } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
   };
 
-  // Papers row expands to Mid/Final/Quiz (+Other) and a one-paper
-  // picker (Jim, 29 Dec 2026, approved mock). Same batch-loop
+  // Papers row expands to Mid/Final/Quiz (+Other) and a one-course
+  // picker (Jim, 29 Dec 2026: one course, not a single paper).
+  // Same batch-loop
   // pattern as cacheType above; progress in the same message line.
   const [papersOpen, setPapersOpen] = useState(false);
   const [paperBusy, setPaperBusy] = useState('');
-  const [paperQuery, setPaperQuery] = useState('');
-  type PaperPick = { id: number; courseCode: string; term: string; type: string; title: string | null; campus: string; version: number; sizeBytes: number; cached: boolean };
-  const [paperResults, setPaperResults] = useState<PaperPick[]>([]);
-  const [paperPick, setPaperPick] = useState<PaperPick | null>(null);
-  const paperSearchSeq = useRef(0);
-  const searchPapers = async (q: string) => {
-    setPaperQuery(q);
-    const seq = ++paperSearchSeq.current;
-    if (!q.trim()) { setPaperResults([]); return; }
+  const [courseQuery, setCourseQuery] = useState('');
+  type CoursePick = { courseCode: string; courseName: string | null; total: number; cached: number; cachedBytes: number };
+  const [courseResults, setCourseResults] = useState<CoursePick[]>([]);
+  const [coursePick, setCoursePick] = useState<CoursePick | null>(null);
+  const courseSearchSeq = useRef(0);
+  const searchCourses = async (q: string) => {
+    setCourseQuery(q);
+    const seq = ++courseSearchSeq.current;
+    if (!q.trim()) { setCourseResults([]); return; }
     try {
-      const res = await fetch(`/api/owner/papers-search?q=${encodeURIComponent(q.trim())}`,
+      const res = await fetch(`/api/owner/courses-search?q=${encodeURIComponent(q.trim())}`,
         { credentials: 'include' });
       if (!res.ok) throw new Error('Search failed.');
-      const body = await res.json() as { papers: PaperPick[] };
-      if (paperSearchSeq.current === seq) setPaperResults(body.papers);
-    } catch { if (paperSearchSeq.current === seq) setPaperResults([]); }
+      const body = await res.json() as { courses: CoursePick[] };
+      if (courseSearchSeq.current === seq) setCourseResults(body.courses);
+    } catch { if (courseSearchSeq.current === seq) setCourseResults([]); }
   };
   const cachePaperType = async (paperType: string, action: 'delete' | 'warm') => {
     if (action === 'delete' && !window.confirm(`Delete all ${paperType} paper copies from KV? B2 originals stay.`)) return;
@@ -211,20 +211,38 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
     } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
     finally { setPaperBusy(''); }
   };
-  const cacheOnePaper = async (action: 'delete' | 'warm') => {
-    if (!paperPick) return;
-    if (action === 'delete' && !window.confirm('Delete this paper copy from KV? The B2 original stays.')) return;
-    setPaperBusy(`one-${action}`);
+  const cacheOneCourse = async (action: 'delete' | 'warm') => {
+    if (!coursePick) return;
+    const code = coursePick.courseCode;
+    if (action === 'delete' && !window.confirm(`Delete all ${code} paper copies from KV? B2 originals stay.`)) return;
+    setPaperBusy(`course-${action}`);
+    setCacheTypeMsg(action === 'warm' ? `Warming ${code} papers…` : `Deleting ${code} papers from KV…`);
     try {
-      const res = await fetch('/api/owner/cache-paper', {
-        method: 'POST', credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ paperId: paperPick.id, action }),
-      });
-      const body = await res.json().catch(() => null) as { cached: boolean; error?: string } | null;
-      if (!res.ok || !body) throw new Error(body?.error ?? 'Failed. Try again.');
-      setPaperPick({ ...paperPick, cached: body.cached });
-      setCacheTypeMsg(body.cached ? 'This paper is in KV now.' : 'This paper removed from KV.');
+      let finished = false;
+      for (;;) {
+        const res = await fetch('/api/owner/cache-course', {
+          method: 'POST', credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ courseCode: code, action }),
+        });
+        const body = await res.json().catch(() => null) as { done: number; remaining: number; error?: string } | null;
+        if (!res.ok || !body) throw new Error(body?.error ?? 'Failed. Try again.');
+        if (body.remaining === 0) { finished = true; break; }
+        if (body.done === 0) { setCacheTypeMsg(`${body.remaining} ${code} papers could not be done — tap again to retry.`); break; }
+        setCacheTypeMsg(`${action === 'warm' ? 'Warming' : 'Deleting'} ${code} papers… ${body.remaining} left`);
+      }
+      if (finished) {
+        setCacheTypeMsg(action === 'warm' ? `${code} papers are in KV now.` : `${code} papers removed from KV.`);
+        // Re-read this course so count + MB on the pick line are live.
+        const res = await fetch(`/api/owner/courses-search?q=${encodeURIComponent(code)}`,
+          { credentials: 'include' }).catch(() => null);
+        const body = res?.ok ? await res.json().catch(() => null) as { courses: CoursePick[] } | null : null;
+        const fresh = body?.courses.find((r) => r.courseCode === code);
+        if (fresh) {
+          setCoursePick(fresh);
+          setCourseResults((rows) => rows.map((r) => r.courseCode === code ? fresh : r));
+        }
+      }
       await load();
     } catch (e: any) { setCacheTypeMsg(e?.message ?? 'Failed.'); }
     finally { setPaperBusy(''); }
@@ -467,53 +485,50 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                                 </div>
                               ))}
                             <div className="mt-1 min-w-0 rounded-xl border border-[#eef0ec] bg-[#f7f8f5] p-3">
-                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">One paper</p>
-                              <input type="search" value={paperQuery}
-                                onChange={(event) => void searchPapers(event.target.value)}
-                                placeholder="Search paper… CSC241 FA25 Final"
-                                aria-label="Search one paper"
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">One course</p>
+                              <input type="search" value={courseQuery}
+                                onChange={(event) => void searchCourses(event.target.value)}
+                                placeholder="Search course… CSC241"
+                                aria-label="Search one course"
                                 className="mt-2 w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]" />
-                              {paperQuery.trim() && paperResults.length > 0 && (
+                              {courseQuery.trim() && courseResults.length > 0 && (
                                 <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto">
-                                  {paperResults.map((paper) => (
-                                    <button key={paper.id} type="button"
-                                      onClick={() => setPaperPick(paper)}
-                                      className={`min-w-0 break-words rounded-lg px-2.5 py-1.5 text-left text-xs transition ${paperPick?.id === paper.id ? 'bg-[#e8edf7]' : 'hover:bg-[#eef2fa]'}`}>
+                                  {courseResults.map((course) => (
+                                    <button key={course.courseCode} type="button"
+                                      onClick={() => setCoursePick(course)}
+                                      className={`min-w-0 break-words rounded-lg px-2.5 py-1.5 text-left text-xs transition ${coursePick?.courseCode === course.courseCode ? 'bg-[#e8edf7]' : 'hover:bg-[#eef2fa]'}`}>
                                       <span className="font-semibold text-[#172235]">
-                                        {paper.courseCode} · {paper.term} · {paper.type} · {campusShort(paper.campus)}
-                                        {paper.version > 1 ? ` · v${paper.version}` : ''}
-                                        {paper.title ? ` · ${paper.title}` : ''}
+                                        {course.courseCode}{course.courseName ? ` · ${course.courseName}` : ''}
                                       </span>
-                                      <span className="text-[#667085]"> — {paper.cached ? 'In KV' : 'Not in KV'} · {fmtBytes(paper.sizeBytes)}</span>
+                                      <span className="text-[#667085]"> — {course.cached} of {course.total} in KV · {fmtBytes(course.cachedBytes)}</span>
                                     </button>
                                   ))}
                                 </div>
                               )}
-                              {paperQuery.trim() && paperResults.length === 0 && (
-                                <p className="mt-2 text-xs text-[#667085]">No paper matches.</p>
+                              {courseQuery.trim() && courseResults.length === 0 && (
+                                <p className="mt-2 text-xs text-[#667085]">No course matches.</p>
                               )}
-                              {paperPick && (
+                              {coursePick && (
                                 <div className="mt-2.5 flex items-center gap-2">
                                   <div className="min-w-0 flex-1">
                                     <p className="truncate text-sm font-semibold text-[#172235]">
-                                      {paperPick.courseCode} · {paperPick.term} · {paperPick.type} · {campusShort(paperPick.campus)}
-                                      {paperPick.version > 1 ? ` · v${paperPick.version}` : ''}
+                                      {coursePick.courseCode}{coursePick.courseName ? ` · ${coursePick.courseName}` : ''}
                                     </p>
                                     <p className="text-xs text-[#667085]">
-                                      {paperPick.cached ? 'In KV' : 'Not in KV'} · {fmtBytes(paperPick.sizeBytes)}
+                                      {coursePick.cached} of {coursePick.total} in KV · {fmtBytes(coursePick.cachedBytes)}
                                     </p>
                                   </div>
                                   <button type="button"
-                                    disabled={busy || paperBusy !== '' || paperPick.cached}
-                                    onClick={() => void cacheOnePaper('warm')}
+                                    disabled={busy || paperBusy !== '' || coursePick.cached >= coursePick.total}
+                                    onClick={() => void cacheOneCourse('warm')}
                                     className="rounded-full bg-[#16336d] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:opacity-50">
-                                    {paperBusy === 'one-warm' ? 'Warming…' : 'Warm'}
+                                    {paperBusy === 'course-warm' ? 'Warming…' : 'Warm'}
                                   </button>
                                   <button type="button"
-                                    disabled={busy || paperBusy !== '' || !paperPick.cached}
-                                    onClick={() => void cacheOnePaper('delete')}
+                                    disabled={busy || paperBusy !== '' || coursePick.cached === 0}
+                                    onClick={() => void cacheOneCourse('delete')}
                                     className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition disabled:opacity-50">
-                                    {paperBusy === 'one-delete' ? 'Deleting…' : 'Delete'}
+                                    {paperBusy === 'course-delete' ? 'Deleting…' : 'Delete'}
                                   </button>
                                 </div>
                               )}

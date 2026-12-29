@@ -31,24 +31,25 @@ test('storage page has max upload + Save + KV by type warm/delete; cache page do
 
 const callPath=(app:any,path:string,body?:any)=>app.request(path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)},env,{waitUntil:()=>{},passThroughOnException:()=>{}});
 
-test('cache-paper-type + cache-paper + papers-search owner only, validate input', async () => {
+test('cache-paper-type + cache-course + courses-search owner only, validate input', async () => {
   assert.equal((await callPath(appAs(null),'/api/owner/cache-paper-type',{paperType:'Mid',action:'warm'})).status,403);
   assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-paper-type',{paperType:'Sessional1',action:'warm'})).status,400);
   const ok=await callPath(appAs('owner@x.test'),'/api/owner/cache-paper-type',{paperType:'Mid',action:'delete'});
   assert.equal(ok.status,200); assert.deepEqual(await ok.json(),{done:0,remaining:0});
-  assert.equal((await callPath(appAs(null),'/api/owner/cache-paper',{paperId:1,action:'warm'})).status,403);
-  assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-paper',{paperId:0,action:'warm'})).status,400);
-  // Fake DB row exists but no cached rows: delete is a no-op 200.
-  const one=await callPath(appAs('owner@x.test'),'/api/owner/cache-paper',{paperId:7,action:'delete'});
-  assert.equal(one.status,200); assert.deepEqual(await one.json(),{done:0,cached:false});
-  assert.equal((await callPath(appAs(null),'/api/owner/papers-search?q=CSC241')).status,403);
-  const search=await callPath(appAs('owner@x.test'),'/api/owner/papers-search?q=CSC241');
-  assert.equal(search.status,200); assert.deepEqual(await search.json(),{papers:[]});
+  assert.equal((await callPath(appAs(null),'/api/owner/cache-course',{courseCode:'CSC241',action:'warm'})).status,403);
+  assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-course',{courseCode:"CSC241' OR '1'='1",action:'warm'})).status,400);
+  assert.equal((await callPath(appAs('owner@x.test'),'/api/owner/cache-course',{courseCode:'',action:'warm'})).status,400);
+  // Fake DB has no cached rows: delete is a no-op 200.
+  const one=await callPath(appAs('owner@x.test'),'/api/owner/cache-course',{courseCode:'csc241',action:'delete'});
+  assert.equal(one.status,200); assert.deepEqual(await one.json(),{done:0,remaining:0});
+  assert.equal((await callPath(appAs(null),'/api/owner/courses-search?q=CSC241')).status,403);
+  const search=await callPath(appAs('owner@x.test'),'/api/owner/courses-search?q=CSC241');
+  assert.equal(search.status,200); assert.deepEqual(await search.json(),{courses:[]});
 });
 
-test('papers row expands to Mid/Final/Quiz + one-paper picker (approved mock)', () => {
+test('papers row expands to Mid/Final/Quiz + one-course picker (Jim: one course, not a single paper)', () => {
   const owner=readFileSync(new URL('../src/web/components/you/OwnerSection.tsx',import.meta.url),'utf8');
-  for (const needle of [/papersOpen/,/paperTypes/,/One paper/,/Search paper/,/cache-paper-type/,/cache-paper/,/papers-search/,/Not in KV/]) {
+  for (const needle of [/papersOpen/,/paperTypes/,/One course/,/Search course/,/cache-paper-type/,/cache-course/,/courses-search/,/of \{coursePick.total\} in KV/]) {
     assert.match(owner,needle);
   }
   const route=readFileSync(new URL('../src/worker/routes/owner.ts',import.meta.url),'utf8');
@@ -57,4 +58,10 @@ test('papers row expands to Mid/Final/Quiz + one-paper picker (approved mock)', 
   assert.match(route,/storage_provider='b2' AND storage_key IS NOT NULL/);
   // Cache mode Off blocks warming.
   assert.match(route,/Cache mode is Off/);
+  // One course = every paper of that course, grouped search with
+  // catalogue name; the single-paper endpoints are gone.
+  assert.match(route,/UPPER\(course_code\)=/);
+  assert.match(route,/GROUP BY UPPER\(p\.course_code\)/);
+  assert.doesNotMatch(owner,/One paper|papers-search/);
+  assert.doesNotMatch(route,/papers-search|cache-paper'/);
 });
