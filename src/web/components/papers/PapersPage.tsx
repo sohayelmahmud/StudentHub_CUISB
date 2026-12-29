@@ -444,8 +444,10 @@ export default function PapersPage({
   };
   // Restored as left (Jim, 29 Dec 2026): refresh keeps the toggle,
   // and the effect below loads the other courses when it restores ON.
-  const [showAll, setShowAll] = useState(() => loadPapersAllCourses(userId ?? null));
-  useEffect(() => { setShowAll(loadPapersAllCourses(userId ?? null)); }, [userId]);
+  // Tri-state (#54): storedAll null = never toggled; the effective
+  // showAll is derived below once my papers/catalogue are known.
+  const [storedAll, setStoredAll] = useState(() => loadPapersAllCourses(userId ?? null));
+  useEffect(() => { setStoredAll(loadPapersAllCourses(userId ?? null)); }, [userId]);
   const [courseQuery, setCourseQuery] = useState('');
   const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
@@ -470,6 +472,14 @@ export default function PapersPage({
     papers.some((p) => p.courseCode === c.code.toUpperCase()),
   );
   const otherCourses = allCourses.filter((c) => !myCodes.includes(c.courseCode));
+  // Effective toggle (#54): an explicit stored choice always wins;
+  // never toggled + catalogue loaded + no own papers (no section
+  // picked, or my courses have none) auto-ons so the page is never
+  // a blank "YOUR COURSES · 0". Derived only, never persisted —
+  // tapping it off from auto-on saves an explicit false. Papers
+  // and allCourses arrive together, so a non-empty catalogue also
+  // means myWithPapers is settled (no auto-on flash beforehand).
+  const showAll = storedAll ?? (allCourses.length > 0 && myWithPapers.length === 0);
   // All-courses search like Notes: my courses are searchable too
   // (marked Your course), pool deduped by code so a course never
   // shows twice; counts come from the catalogue / my papers.
@@ -508,8 +518,8 @@ export default function PapersPage({
     }
   };
 
-  // Restored ON (or the catalogue arriving after restore): load
-  // every other course once per code set, same as tapping it on.
+  // Restored/auto ON (or the catalogue arriving after restore):
+  // load every other course once per code set, same as tapping it on.
   const allLoadedFor = useRef('');
   useEffect(() => {
     if (!showAll) { allLoadedFor.current = ''; return; }
@@ -685,7 +695,7 @@ export default function PapersPage({
                 onClick={() => {
                   const next = !showAll;
                   if (next) loadAllOtherCourses();
-                  setShowAll(next);
+                  setStoredAll(next);
                   savePapersAllCourses(userId ?? null, next);
                   setCourseQuery('');
                 }}
@@ -732,6 +742,13 @@ export default function PapersPage({
         </section>
       )}
 
+      {/* Explicit off with nothing of mine but others to browse:
+          say so instead of a blank page under YOUR COURSES · 0. */}
+      {view === 'courses' && storedAll === false && myWithPapers.length === 0 && otherCourses.length > 0 && (
+        <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
+          No papers in your courses yet. Turn on All courses to browse everything.
+        </p>
+      )}
       {view === 'courses' && !showAll && myWithPapers.length === 0 && otherCourses.length === 0 && (
         <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">
           No past papers yet.

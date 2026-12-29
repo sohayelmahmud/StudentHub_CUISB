@@ -209,6 +209,44 @@ export function courseTarget(course: Course, marks: Mark[], gradeScale: GradeSca
   const theoryCredits = course.has_lab ? (course.theory_credits ?? course.credits) : course.credits;
   const labCredits = hasLabPart ? (course.lab_credits ?? 0) : 0;
   const totalPartCredits = theoryCredits + labCredits;
+  // Joint need when only one part still has marks remaining (#51):
+  // partTarget built each part against the full target percent, so a
+  // secured lab above target was not credited to theory — Bio (2cr
+  // theory earned 32.5, final left; 1cr lab secured at 93) showed
+  // Theory Final 52.5/50 (105%) beside an On track badge. Recompute
+  // the remaining part against the credit-weighted course percent:
+  // needed part percent = (target*totalCredits - other*otherCredits)
+  // / partCredits, never below the separate pass floor. Both parts
+  // remaining keeps the tradeoff table; theory-only is untouched.
+  const remainingParts = parts.filter((part) => part.remainingWeight > 0);
+  if (parts.length === 2 && remainingParts.length === 1) {
+    const index = parts.indexOf(remainingParts[0]);
+    const part = parts[index];
+    const other = parts[1 - index];
+    const partCredits = part.part === 'theory' ? theoryCredits : labCredits;
+    const otherCredits = other.part === 'theory' ? theoryCredits : labCredits;
+    if (partCredits > 0 && totalPartCredits > 0) {
+      const neededPartPercent = Math.max(passFloor,
+        (entry.min_percent * totalPartCredits - Math.min(100, other.earned) * otherCredits) / partCredits);
+      const requiredAvgPercent = ((neededPartPercent - part.earned) / part.remainingWeight) * 100;
+      const requiredMarks: RequiredMark[] = [];
+      if (requiredAvgPercent > 0 && part.status !== 'secured') {
+        for (const kind of ['mid', 'final'] as const) {
+          if (!part.remainingKinds.includes(kind)) continue;
+          const max = part.requiredMarks.find((m) => m.kind === kind)?.max
+            ?? (kind === 'final' ? part.finalMax ?? DEFAULT_MARK_MAX.final : DEFAULT_MARK_MAX.mid);
+          requiredMarks.push({ kind, need: ceilHalf((requiredAvgPercent / 100) * max), max });
+        }
+      }
+      const onlyFinal = part.remainingKinds.length === 1 && part.remainingKinds[0] === 'final';
+      const requiredFinalMarks = onlyFinal && part.finalMax !== null && requiredAvgPercent > 0
+        ? ceilHalf((requiredAvgPercent / 100) * part.finalMax) : null;
+      const weights = part.part === 'theory' ? course.scheme.theory : course.scheme.lab!;
+      const scenarioFinalPercent = part.scenarioFinalPercent === null || weights.final <= 0 ? part.scenarioFinalPercent
+        : ((neededPartPercent - part.earned - 0.7 * weights.mid) / weights.final) * 100;
+      parts[index] = { ...part, requiredAvgPercent, requiredMarks, requiredFinalMarks, scenarioFinalPercent };
+    }
+  }
   const weighted = (pick: (part: PartTarget) => number) => totalPartCredits > 0 ? parts.reduce((sum, part) => {
     const credits = part.part === 'theory' ? theoryCredits : labCredits;
     return sum + pick(part) * (credits / totalPartCredits);

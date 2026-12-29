@@ -11,7 +11,7 @@
 // themselves. Once per isolate per database; every statement
 // is IF NOT EXISTS and individually guarded, so a table that
 // does not exist yet (fresh DB, tests) only skips its index.
-// Migration 0032 carries the same list for fresh databases.
+// Migrations 0032 + 0034 carry the same list for fresh databases.
 export const DB_INDEXES: string[] = [
     // Auth: every login/register/reset looks users up by
     // LOWER(email); the UNIQUE index on email cannot serve it.
@@ -91,6 +91,11 @@ export const DB_INDEXES: string[] = [
     'CREATE INDEX IF NOT EXISTS idx_study_plan_items_plan ON study_plan_items (plan_id, scheduled_date)',
     'CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens (user_id, created_at DESC)',
     'CREATE INDEX IF NOT EXISTS idx_mcp_activity_token ON mcp_activity (token_id, created_at DESC)',
+    // Retention sweep deletes by created_at alone; the token
+    // index cannot serve it (token_id leads). Also ensured in
+    // mcpTokens.ts, since this list may run before the table
+    // exists and swallow the failure.
+    'CREATE INDEX IF NOT EXISTS idx_mcp_activity_created_at ON mcp_activity (created_at)',
 ];
 
 const ensuredDbs = new WeakSet<object>();

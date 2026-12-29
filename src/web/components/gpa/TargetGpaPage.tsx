@@ -4,7 +4,7 @@ import type { AppData } from '@shared/types';
 import { pruneTargetGpa, type TargetGpaPreference } from '@shared/preferences';
 import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget, type TradeoffTable } from '@shared/targetGpa';
 import { classifySemesters } from '@shared/semesterCompletion';
-import { computeCourse } from '@shared/grade';
+import { calcSgpaGradeStepImpact, computeCourse } from '@shared/grade';
 import { Card, Icon } from '@/components/shared';
 import {
   fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId, loadTargetGpa,
@@ -52,7 +52,7 @@ function SimplePicker({ label, value, options, onChange, compact = false }: {
   );
 }
 
-function partLine(part: PartTarget): string {
+function partLine(part: PartTarget, courseStatus?: string): string {
   const name = part.part === 'theory' ? 'Theory' : 'Lab';
   if (part.status === 'secured') return `${name}: already secured for this target.`;
   if (part.requiredAvgPercent === null) return `${name}: no marks remaining.`;
@@ -60,6 +60,10 @@ function partLine(part: PartTarget): string {
   // Old avg%-only line kept for reference:
   // return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
   if (part.requiredAvgPercent <= 0) return `${name}: keep your current average — not yet guaranteed.`;
+  // A need above the max is not a plain requirement when the course
+  // target itself is impossible — say so; "Best reachable" follows.
+  const impossibleSuffix = courseStatus === 'impossible' && part.requiredAvgPercent > 100
+    ? ' — impossible for this target' : '';
   if (part.requiredMarks.length > 0) {
     const marks = part.requiredMarks
       .map((item) => {
@@ -67,10 +71,10 @@ function partLine(part: PartTarget): string {
         return `${item.kind === 'mid' ? 'Mid' : 'Final'} ${fmt(item.need, item.need % 1 ? 1 : 0)}/${item.max} (${fmt(percent, percent % 1 ? 1 : 0)}%)`;
       })
       .join(' · ');
-    return `${name}: ${marks}`;
+    return `${name}: ${marks}${impossibleSuffix}`;
   }
   const remaining = part.remainingKinds.map((kind) => kind === 'mid' ? 'Mid' : kind === 'final' ? 'Final' : kind).join(' + ');
-  return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
+  return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}${impossibleSuffix}.`;
 }
 
 const markText = (need: number, max: number) => {
@@ -171,6 +175,9 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
     ?? data.semesters.find((s) => s.id === activeId)
     ?? incomplete[0] ?? data.semesters[0] ?? null;
   const courses = useMemo(() => semester ? data.courses.filter((course) => course.semester_id === semester.id) : [], [data.courses, semester]);
+  // Same denominator as the GPA page SGPA-impact line (#52): every
+  // course credit in this semester.
+  const totalSemesterCredits = courses.reduce((sum, course) => sum + course.credits, 0);
   const current = currentBeforeSemester(data, semester?.id ?? null);
   const projection = semester ? projectedTarget(data, semester.id, pref.courseTargets, current.cgpa, current.doneCredits) : null;
   const required = pref.cgpa !== null && projection
@@ -338,20 +345,24 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
               {target.status === 'secured' ? 'Secured' : target.status === 'impossible' ? 'Impossible' : 'On track'}
             </span>}
           </div>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="text-xs font-bold text-[#344054]">Target grade</span>
-            <div className="w-36"><SimplePicker label={`Target grade for ${course.name}`} value={letter}
+          <div className="mt-3 flex items-center gap-2">
+            <span className="shrink-0 text-xs font-bold text-[#344054]">Target grade</span>
+            <div className="w-36 min-w-0"><SimplePicker label={`Target grade for ${course.name}`} value={letter}
               options={[{ value: '', label: 'No target' }, ...gradeOptions]}
               onChange={(value) => {
                 const courseTargets = { ...prefRef.current.courseTargets };
                 if (value) courseTargets[course.id] = value; else delete courseTargets[course.id];
                 save({ ...prefRef.current, courseTargets });
               }} /></div>
+            {totalSemesterCredits > 0 && <p className="ml-auto shrink-0 text-right text-[11px] leading-tight text-[#667085]">
+              <span className="block whitespace-nowrap">SGPA impact: ±{calcSgpaGradeStepImpact(course.credits, totalSemesterCredits).toFixed(2)}</span>
+              <span className="block whitespace-nowrap">· per grade step</span>
+            </p>}
           </div>
           {target && <div className="mt-3 space-y-1 text-sm text-[#344054]">
             {target.tradeoff
               ? <Tradeoff key={`${course.id}-${letter}`} table={target.tradeoff} />
-              : target.parts.map((part) => <p key={part.part}>{partLine(part)}</p>)}
+              : target.parts.map((part) => <p key={part.part}>{partLine(part, target.status)}</p>)}
             {target.labSchemeMissing && <p className="text-xs font-semibold text-[#667085]">Lab scheme missing — add it in GPA Calculator. Theory only for now.</p>}
             {target.status === 'impossible' && <p className="font-semibold">Best reachable: {fmt(target.maxReachablePercent, 1)}%{target.maxReachableLetter ? ` (${target.maxReachableLetter})` : ''}.</p>}
             <p className="text-xs text-[#667085]">Based on entered marks.</p>

@@ -35,8 +35,13 @@ export function rememberPageCount(id: number, pages: number, scope: BookmarkScop
 
 // All courses toggle (Jim, 29 Dec 2026): remembered per account
 // like the Notes sort choice, so a refresh keeps it as left.
-export function loadPapersAllCourses(scope: BookmarkScope = null): boolean {
-  return read<boolean>(scoped(ALL_COURSES_KEY, scope), false) === true;
+// Tri-state (#54): null = never toggled, so the page may auto-on
+// when there is nothing of the student's own to show; an explicit
+// false is a real choice and is always respected. The auto-on
+// itself is derived in the page and never saved here.
+export function loadPapersAllCourses(scope: BookmarkScope = null): boolean | null {
+  const value = read<unknown>(scoped(ALL_COURSES_KEY, scope), null);
+  return typeof value === 'boolean' ? value : null;
 }
 export function savePapersAllCourses(scope: BookmarkScope, on: boolean) {
   try { localStorage.setItem(scoped(ALL_COURSES_KEY, scope), JSON.stringify(on)); } catch {}

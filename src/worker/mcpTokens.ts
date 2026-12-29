@@ -42,6 +42,11 @@ export async function ensureMcpTables(db: D1Database): Promise<void> {
             db.prepare(
                 'CREATE INDEX IF NOT EXISTS idx_mcp_activity_token ON mcp_activity(token_id, created_at DESC)',
             ),
+            // Retention deletes by created_at alone; duplicated in
+            // dbIndexes.ts, which may run before this table exists.
+            db.prepare(
+                'CREATE INDEX IF NOT EXISTS idx_mcp_activity_created_at ON mcp_activity(created_at)',
+            ),
             db.prepare(
                 'CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id, created_at DESC)',
             ),

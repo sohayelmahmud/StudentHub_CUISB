@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeCourse, computeSemester, computeCGPA, round2 } from '../src/shared/grade.ts';
+import { calcSgpaGradeStepImpact, computeCourse, computeSemester, computeCGPA, round2 } from '../src/shared/grade.ts';
 import { DEFAULT_GRADE_SCALE, SCHEME_PRESETS } from '../src/shared/types.ts';
 import type { Course, Mark, Semester } from '../src/shared/types.ts';
 
@@ -225,4 +225,12 @@ test('lab that can still reach the pass floor is not F', () => {
   ];
   const result = computeCourse(labCourse(), marks, scale);
   assert.notEqual(result.letter, 'F');
+});
+
+test('SGPA grade-step impact formula (#52)', () => {
+  // (credits / 3) / totalSemesterCredits, as shown on GPA/Target cards.
+  assert.equal(calcSgpaGradeStepImpact(4, 17).toFixed(2), '0.08');
+  assert.equal(calcSgpaGradeStepImpact(3, 17).toFixed(2), '0.06');
+  assert.equal(calcSgpaGradeStepImpact(4, 0), 0);
+  assert.equal(calcSgpaGradeStepImpact(0, 17), 0);
 });

@@ -83,8 +83,13 @@ export function saveMaterialSort(ownerId: string | null, sort: MaterialSort) {
 
 // All courses toggle (Jim, 29 Dec 2026): remembered per account
 // like the sort choice, so a refresh keeps it as left.
-export function loadNotesAllCourses(ownerId: string | null): boolean {
-  return read<boolean>(ownerScopedKey(ALL_COURSES_KEY, ownerId), false) === true;
+// Tri-state (#54): null = never toggled, so the page may auto-on
+// when there is nothing of the student's own to show; an explicit
+// false is a real choice and is always respected. The auto-on
+// itself is derived in the page and never saved here.
+export function loadNotesAllCourses(ownerId: string | null): boolean | null {
+  const value = read<unknown>(ownerScopedKey(ALL_COURSES_KEY, ownerId), null);
+  return typeof value === 'boolean' ? value : null;
 }
 
 export function saveNotesAllCourses(ownerId: string | null, on: boolean) {

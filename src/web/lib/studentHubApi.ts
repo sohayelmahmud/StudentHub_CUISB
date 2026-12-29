@@ -6,6 +6,7 @@ import type {
   StudentHubAvailability,
   MakeupClass,
   ClassException,
+  RoutineOptionGroup,
   StudentHubSchedule,
   StudentHubTab,
 } from '@/types/studentHub';
@@ -737,6 +738,37 @@ export async function fetchStudentHubSchedule(
     makeupClasses: normalizeMakeupClasses(result.makeupClasses),
     classExceptions: normalizeClassExceptions(result.classExceptions),
   };
+}
+
+// Full routine catalogue for the Add/Edit editor (issue #53):
+// schedule.options only carries the student's own program/
+// semester, so cross-program courses need this on-demand fetch.
+// Module cache + in-flight dedupe: one request per 5 minutes per
+// tab however often the editor opens; Home load never calls it.
+let routineOptionsCache: { at: number; options: RoutineOptionGroup[] } | null = null;
+let routineOptionsInFlight: Promise<RoutineOptionGroup[]> | null = null;
+
+export function fetchRoutineOptions(): Promise<RoutineOptionGroup[]> {
+  if (routineOptionsCache && Date.now() - routineOptionsCache.at < 5 * 60_000) {
+    return Promise.resolve(routineOptionsCache.options);
+  }
+  if (routineOptionsInFlight) return routineOptionsInFlight;
+  routineOptionsInFlight = (async () => {
+    const response = await fetch('/api/studenthub/routine-options', { credentials: 'include' });
+    const result = await parseJsonResponse<{ options?: unknown }>(
+      response,
+      'Unable to load course options',
+    );
+    if (!Array.isArray(result.options)) {
+      throw new Error('Unable to load course options.');
+    }
+    const options = result.options as RoutineOptionGroup[];
+    routineOptionsCache = { at: Date.now(), options };
+    return options;
+  })().finally(() => {
+    routineOptionsInFlight = null;
+  });
+  return routineOptionsInFlight;
 }
 
 export async function saveRoutineOverride(input: {

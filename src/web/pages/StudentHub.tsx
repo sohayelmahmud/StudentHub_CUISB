@@ -793,9 +793,12 @@ export default function StudentHub({
     .filter((code) => !droppedCourseSet.has(code));
   const myCourseCodesKey = myCourseCodes.join(',');
   useEffect(() => {
-    if (!myCourseCodesKey) { setPapers([]); setPaperCourses([]); return; }
+    // No section picked (#54): still fetch with codes=[] — the
+    // server returns the allCourses catalogue counts with no own
+    // papers, so Papers can auto-on All courses instead of
+    // showing a blank YOUR COURSES · 0.
     let cancelled = false;
-    const codes = myCourseCodesKey.split(',');
+    const codes = myCourseCodesKey ? myCourseCodesKey.split(',') : [];
     const cached = loadCachedPapers(codes);
     if (cached) {
       setPapers(cached.papers);

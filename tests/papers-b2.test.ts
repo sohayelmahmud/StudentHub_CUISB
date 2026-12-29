@@ -518,7 +518,8 @@ test('migration 0030 records storage fields; runtime ensure covers pre-0030 DBs'
 
   // A database that never ran 0030: old KV paper + new upload
   // both work off the runtime ensure alone.
-  const h = makeDb(['0030_papers_b2.sql']);
+  // 0034 indexes papers.is_cached, so it cannot run on a pre-0030 DB either.
+  const h = makeDb(['0030_papers_b2.sql', '0034_runtime_schema_audit.sql']);
   const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();

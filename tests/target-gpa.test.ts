@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { courseTarget, projectedTarget, requiredSgpaForTarget, tradeoffTable, type PartTarget } from '../src/shared/targetGpa.ts';
 import { validatePreferences, validateTargetGpa } from '../src/shared/preferences.ts';
 import { DEFAULT_GRADE_SCALE, type Course, type Mark } from '../src/shared/types.ts';
@@ -228,4 +229,80 @@ test('missing lab scheme is never secured', () => {
   const labNoScheme = course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 } } });
   const marks = [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 50, 50)];
   assert.notEqual(courseTarget(labNoScheme, marks, scale, 'D')?.status, 'secured');
+});
+
+// #51: one part done, the other still has marks — the remaining part's
+// need is joint (credit-weighted), not the full target percent.
+const bioCourse = () => course({
+  credits: 3, has_lab: true, theory_credits: 2, lab_credits: 1,
+  scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 }, lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } },
+});
+// Theory earned 32.5 (5 + 7.5 + 20), final only remaining.
+const bioTheory = [mark('assignment', 5, 10), mark('quiz', 7.5, 15), mark('mid', 20, 25), mark('final', null, 50)];
+
+test('target GPA #51: secured lab credited to theory (Bio A reachable)', () => {
+  // Lab secured at 93 (23 + 23 + 47); now 74.3%. Joint theory need:
+  // (85*3 - 93)/2 = 81% => avg 97% of the final => 48.5/50, not the
+  // old full-target 52.5/50 (105%) beside an On track badge.
+  const lab93 = [mark('assignment', 23, 25, 'lab'), mark('mid', 23, 25, 'lab'), mark('final', 47, 50, 'lab')];
+  const t = courseTarget(bioCourse(), [...bioTheory, ...lab93], scale, 'A');
+  assert.equal(t?.currentPercent?.toFixed(1), '74.3');
+  assert.equal(t?.status, 'on-track');
+  assert.equal(t?.maxReachablePercent, 86);
+  assert.equal(t?.maxReachableLetter, 'A');
+  assert.equal(t?.parts[1].status, 'secured');
+  assert.equal(t?.parts[0].requiredAvgPercent, 97);
+  assert.equal(t?.parts[0].requiredFinalMarks, 48.5);
+  assert.deepEqual(t?.parts[0].requiredMarks, [{ kind: 'final', need: 48.5, max: 50 }]);
+});
+
+test('target GPA #51: lab 88 makes A impossible, best reachable A-', () => {
+  // Joint theory need (85*3 - 88)/2 = 83.5% => final 51/50 (102%):
+  // above the max, so the course is impossible and the part line must
+  // label the need impossible instead of a plain requirement.
+  const lab88 = [mark('assignment', 23, 25, 'lab'), mark('mid', 23, 25, 'lab'), mark('final', 42, 50, 'lab')];
+  const t = courseTarget(bioCourse(), [...bioTheory, ...lab88], scale, 'A');
+  assert.equal(t?.status, 'impossible');
+  assert.equal(t?.maxReachablePercent.toFixed(1), '84.3');
+  assert.equal(t?.maxReachableLetter, 'A-');
+  assert.equal(t?.parts[0].requiredAvgPercent, 102);
+  assert.deepEqual(t?.parts[0].requiredMarks, [{ kind: 'final', need: 51, max: 50 }]);
+  const page = readFileSync(new URL('../src/web/components/gpa/TargetGpaPage.tsx', import.meta.url), 'utf8');
+  assert.ok(page.includes('partLine(part, target.status)'));
+  assert.ok(page.includes('impossible for this target'));
+});
+
+test('target GPA #51: symmetric theory done, lab remaining; pass floor binds', () => {
+  // Theory secured at 93 (10 + 15 + 25 + 43); lab earned 32.5, final
+  // left. Joint lab need: 85*3 - 93*2 = 69% => final 36.5/50.
+  const marks = [
+    mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 43, 50),
+    mark('assignment', 10, 25, 'lab'), mark('mid', 22.5, 25, 'lab'), mark('final', null, 50, 'lab'),
+  ];
+  const t = courseTarget(bioCourse(), marks, scale, 'A');
+  assert.equal(t?.status, 'on-track');
+  assert.equal(t?.maxReachablePercent, 89.5);
+  assert.equal(t?.maxReachableLetter, 'A');
+  assert.equal(t?.parts[0].status, 'secured');
+  assert.equal(t?.parts[1].requiredAvgPercent, 73);
+  assert.equal(t?.parts[1].requiredFinalMarks, 36.5);
+  assert.deepEqual(t?.parts[1].requiredMarks, [{ kind: 'final', need: 36.5, max: 50 }]);
+  // Lab at 100, target D: joint theory need (50*3 - 100)/2 = 25 is
+  // below the separate pass floor, so the floor (50) binds instead.
+  const lab100 = [mark('assignment', 25, 25, 'lab'), mark('mid', 25, 25, 'lab'), mark('final', 50, 50, 'lab')];
+  const d = courseTarget(bioCourse(), [...bioTheory, ...lab100], scale, 'D');
+  assert.equal(d?.parts[0].requiredAvgPercent, 35);
+  assert.deepEqual(d?.parts[0].requiredMarks, [{ kind: 'final', need: 17.5, max: 50 }]);
+});
+
+// #52: same SGPA-impact line as the GPA page, on every Target GPA
+// card, in the Target-grade picker row (visible with no target too).
+test('target GPA #52: SGPA impact line in picker row, always visible', () => {
+  const page = readFileSync(new URL('../src/web/components/gpa/TargetGpaPage.tsx', import.meta.url), 'utf8');
+  assert.ok(page.includes('SGPA impact: ±{calcSgpaGradeStepImpact(course.credits, totalSemesterCredits).toFixed(2)}'));
+  assert.ok(page.includes('· per grade step'));
+  assert.ok(page.includes('totalSemesterCredits > 0'));
+  assert.ok(page.includes('courses.reduce((sum, course) => sum + course.credits, 0)'));
+  // Outside the picked-target block, so it shows with no target too.
+  assert.ok(page.indexOf('SGPA impact') < page.indexOf('{target && <div'));
 });
