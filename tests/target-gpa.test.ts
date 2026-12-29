@@ -301,6 +301,13 @@ test('target GPA #52: SGPA impact line in picker row, always visible', () => {
   const page = readFileSync(new URL('../src/web/components/gpa/TargetGpaPage.tsx', import.meta.url), 'utf8');
   assert.ok(page.includes('SGPA impact: ±{calcSgpaGradeStepImpact(course.credits, totalSemesterCredits).toFixed(2)}'));
   assert.ok(page.includes('· per grade step'));
+  // Soft chip background (Jim, 29 Dec 2026), same slate pill as
+  // the GPA page; fixed two nowrap lines, tabular numbers.
+  assert.ok(page.includes('rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-1'));
+  assert.ok(page.includes('leading-[14px]'));
+  assert.ok(page.includes('[font-variant-numeric:tabular-nums]'));
+  assert.equal((page.match(/block whitespace-nowrap">SGPA impact/g) ?? []).length, 1);
+  assert.equal((page.match(/block whitespace-nowrap">· per grade step/g) ?? []).length, 1);
   assert.ok(page.includes('totalSemesterCredits > 0'));
   assert.ok(page.includes('courses.reduce((sum, course) => sum + course.credits, 0)'));
   // Outside the picked-target block, so it shows with no target too.

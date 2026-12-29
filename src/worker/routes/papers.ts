@@ -75,7 +75,7 @@ const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
 // (29 Dec 2026 D1 limit). KV-cached; upload/delete clear the
 // key so a new paper still shows at once, TTL is only a net
 // for catalogue renames done outside this Worker.
-const ALL_COURSES_CACHE_KEY = 'papers:all-courses:v1';
+const ALL_COURSES_CACHE_KEY = 'papers:all-courses:v2';
 async function clearAllCoursesCache(env: Env): Promise<void> {
     try { await env.PAPERS?.delete(ALL_COURSES_CACHE_KEY); } catch { /* TTL net */ }
 }
@@ -93,30 +93,49 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
     const codes = parseCodes(c.req.query('codes'));
         { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
     try {
-        type AllCourse = { courseCode: string; count: number; courseName: string | null };
+        // campusCounts: per-campus paper counts so the campus
+        // filter (Jim, 29 Dec 2026) shows right counts and hides
+        // courses with none of that campus before their papers load.
+        type AllCourse = { courseCode: string; count: number; courseName: string | null; campusCounts: Record<string, number> };
         let allCourses: AllCourse[] | null = null;
         try {
             const cached = await c.env.PAPERS?.get(ALL_COURSES_CACHE_KEY, 'json') as AllCourse[] | null;
             if (Array.isArray(cached)) allCourses = cached;
         } catch { /* cache unreadable; D1 below is the truth */ }
         if (!allCourses) {
+            // One grouped pass over papers (~400 rows) per KV miss,
+            // same scan as before with campus in the GROUP BY; the
+            // preset join stays on its expression index.
             const all = await c.env.gpa_db
-                .prepare(`SELECT p.course_code, COUNT(*) AS n, MAX(pr.name) AS course_name
+                .prepare(`SELECT p.course_code, p.campus, COUNT(*) AS n, MAX(pr.name) AS course_name
                           FROM papers p LEFT JOIN preset_courses pr
                             ON UPPER(pr.code) = UPPER(p.course_code)
-                          GROUP BY course_code ORDER BY p.course_code`)
-                .all<{ course_code: string; n: number; course_name: string | null }>()
+                          GROUP BY p.course_code, p.campus ORDER BY p.course_code`)
+                .all<{ course_code: string; campus: string | null; n: number; course_name: string | null }>()
                 .catch(() => c.env.gpa_db
-                    .prepare('SELECT course_code, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code ORDER BY course_code')
-                    .all<{ course_code: string; n: number; course_name: string | null }>());
-            allCourses = all.results.map((r) => ({
-                courseCode: r.course_code, count: r.n,
-                // Preset catalogue first (DSC300 lives there, not in
-                // the hardcoded list), hardcoded as fallback.
-                courseName: r.course_name
-                    ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
-                    ?? null,
-            }));
+                    .prepare('SELECT course_code, campus, COUNT(*) AS n, NULL AS course_name FROM papers GROUP BY course_code, campus ORDER BY course_code')
+                    .all<{ course_code: string; campus: string | null; n: number; course_name: string | null }>());
+            const byCourse = new Map<string, AllCourse>();
+            for (const r of all.results) {
+                let entry = byCourse.get(r.course_code);
+                if (!entry) {
+                    entry = {
+                        courseCode: r.course_code, count: 0,
+                        // Preset catalogue first (DSC300 lives there,
+                        // not in the hardcoded list), hardcoded fallback.
+                        courseName: r.course_name
+                            ?? CUI_BCS_COURSES.find((x) => x.code === r.course_code)?.name
+                            ?? null,
+                        campusCounts: {},
+                    };
+                    byCourse.set(r.course_code, entry);
+                }
+                entry.count += r.n;
+                const campus = r.campus ?? DEFAULT_CAMPUS;
+                entry.campusCounts[campus] = (entry.campusCounts[campus] ?? 0) + r.n;
+                if (!entry.courseName && r.course_name) entry.courseName = r.course_name;
+            }
+            allCourses = [...byCourse.values()];
             try {
                 await c.env.PAPERS?.put(ALL_COURSES_CACHE_KEY, JSON.stringify(allCourses), { expirationTtl: 3600 });
             } catch { /* next load refills */ }

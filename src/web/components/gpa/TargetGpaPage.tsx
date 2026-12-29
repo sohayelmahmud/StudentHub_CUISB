@@ -354,7 +354,11 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
                 if (value) courseTargets[course.id] = value; else delete courseTargets[course.id];
                 save({ ...prefRef.current, courseTargets });
               }} /></div>
-            {totalSemesterCredits > 0 && <p className="ml-auto shrink-0 text-right text-[11px] leading-tight text-[#667085]">
+            {/* Soft chip like the GPA page's SGPA impact pill
+                (Jim, 29 Dec 2026): fixed two lines, nowrap +
+                tabular numbers so a slightly narrower phone or
+                font scaling cannot reflow it or grow the row. */}
+            {totalSemesterCredits > 0 && <p className="ml-auto shrink-0 rounded-lg border border-slate-200/80 bg-slate-50 px-2 py-1 text-right text-[11px] leading-[14px] text-[#667085] [font-variant-numeric:tabular-nums]">
               <span className="block whitespace-nowrap">SGPA impact: ±{calcSgpaGradeStepImpact(course.credits, totalSemesterCredits).toFixed(2)}</span>
               <span className="block whitespace-nowrap">· per grade step</span>
             </p>}

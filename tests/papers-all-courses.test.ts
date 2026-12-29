@@ -46,14 +46,14 @@ test('search pool dedupes and marks my course', () => {
 
 test('cards carry type counts only in the meta line, tap expands', () => {
   assert.match(page, /knownCountFor/);
-  assert.match(page, /allCourses\.find\(\(c\) => c\.courseCode === code\)\?\.count \?\? 0/);
+  assert.match(page, /campusCountFor\(course\) \?\? course\.count/);
   assert.doesNotMatch(page, /Your course ·/);
   assert.match(page, /courseResults\.map\(\(course\) => courseCard\(course\.code, course\.name, course\.mine\)\)/);
   // Tap opens (expands + fetches other-course papers once).
   assert.match(page, /onToggle=\{\(\) => toggle\(code\)\}/);
   assert.match(page, /fetchStudentHubPapers\(\[code\]\)/);
   // No-query All list is the other courses under mine, no dupes.
-  assert.match(page, /otherCourses\.map\(\(course\) => courseCard\(/);
+  assert.match(page, /visibleOtherCourses\.map\(\(course\) => courseCard\(/);
 });
 
 test('papers list is never HTTP-cached, counts fresh after upload', () => {

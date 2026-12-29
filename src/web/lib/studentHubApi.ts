@@ -973,7 +973,7 @@ export type StudentHubPaper = {
   sizeBytes: number | null;
 };
 
-export type StudentHubPaperCourse = { courseCode: string; count: number; courseName?: string | null };
+export type StudentHubPaperCourse = { courseCode: string; count: number; courseName?: string | null; campusCounts?: Record<string, number> };
 
 export interface StudentHubPapersData {
   papers: StudentHubPaper[];

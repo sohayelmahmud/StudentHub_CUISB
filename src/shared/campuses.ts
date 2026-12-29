@@ -33,3 +33,20 @@ export function normalizeCampus(raw: unknown): CampusName | null {
         (c) => c.name.toLowerCase() === wanted || c.short.toLowerCase() === wanted,
     )?.name ?? null;
 }
+
+/** Campus filter on the Papers page (Jim, 29 Dec 2026): All, or
+ *  one campus — then course dropdowns show only its papers. */
+export type CampusFilter = 'All' | CampusName;
+
+export function paperMatchesCampus(
+    campus: string | null | undefined,
+    filter: CampusFilter,
+): boolean {
+    return filter === 'All' || (campus ?? DEFAULT_CAMPUS) === filter;
+}
+
+/** Stored filter values come back untrusted (old app versions,
+ *  hand-edited storage): anything unknown means All. */
+export function normalizeCampusFilter(raw: unknown): CampusFilter {
+    return normalizeCampus(raw) ?? 'All';
+}

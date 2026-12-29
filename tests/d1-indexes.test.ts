@@ -60,7 +60,7 @@ test('ensureDbIndexes runs once per database and survives missing tables', async
 
 test('hot lists are KV-cached and mutations clear the cache', () => {
     const papers = read('src/worker/routes/papers.ts');
-    assert.match(papers, /papers:all-courses:v1/);
+    assert.match(papers, /papers:all-courses:v2/);
     assert.match(papers, /clearAllCoursesCache\(c\.env\)/);
     const materials = read('src/worker/routes/materials.ts');
     assert.match(materials, /materials:counts:v1/);

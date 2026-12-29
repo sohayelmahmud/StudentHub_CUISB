@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { hashMcpToken } from '../src/worker/mcpTokens.ts';
 import { parseMcpScopes, MCP_SCOPE_IDS } from '../src/shared/mcpScopes.ts';
+import { normalizeCampusFilter, paperMatchesCampus } from '../src/shared/campuses.ts';
 
 let app: any;
 let viteServer: any;
@@ -340,4 +341,57 @@ test('All courses toggle remembered across refresh, Papers and Notes', () => {
     new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
   assert.match(notes, /useState\(\(\) => loadNotesAllCourses\(userId\)\)/);
   assert.match(notes, /saveNotesAllCourses\(userId, next\)/);
+});
+
+test('campus filter matching: All passes, one campus is exact, junk is All', () => {
+  assert.equal(paperMatchesCampus('Islamabad', 'All'), true);
+  assert.equal(paperMatchesCampus('Lahore', 'All'), true);
+  assert.equal(paperMatchesCampus('Lahore', 'Lahore'), true);
+  assert.equal(paperMatchesCampus('Islamabad', 'Lahore'), false);
+  assert.equal(paperMatchesCampus(null, 'Islamabad'), true, 'pre-campus rows are ISB');
+  assert.equal(paperMatchesCampus(null, 'Lahore'), false);
+  assert.equal(normalizeCampusFilter('Lahore'), 'Lahore');
+  assert.equal(normalizeCampusFilter('lhr'), 'Lahore');
+  assert.equal(normalizeCampusFilter('Vehari'), 'All');
+  assert.equal(normalizeCampusFilter(undefined), 'All');
+});
+
+test('catalogue carries per-campus counts for the filter', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const ins = (code: string, campus: string, key: string) => h.raw(
+    `INSERT INTO papers (course_code, term, type, title, campus, version, file_key, size_bytes)
+     VALUES (?, 'FA25', 'Final', NULL, ?, 1, ?, 10)`, code, campus, key);
+  ins('CSC241', 'Islamabad', 'CSC241/FA25-Final');
+  ins('CSC241', 'Islamabad', 'CSC241/FA25-Mid');
+  ins('CSC241', 'Lahore', 'CSC241/FA25-Final-Lhr');
+  ins('CSC102', 'Wah', 'CSC102/FA25-Final-Wah');
+  const list = await (await req(env, null, '/api/studenthub/papers?codes=')).json();
+  const byCode = Object.fromEntries(list.allCourses.map((c: any) => [c.courseCode, c]));
+  assert.equal(byCode.CSC241.count, 3);
+  assert.deepEqual(byCode.CSC241.campusCounts, { Islamabad: 2, Lahore: 1 });
+  assert.deepEqual(byCode.CSC102.campusCounts, { Wah: 1 });
+  // Cached under the v2 key so an old-shape catalogue never serves.
+  assert.ok(kv.store.has('papers:all-courses:v2'));
+});
+
+test('campus tag sits on thumbnail bottom-left; filter picker + persistence wired', () => {
+  const page = readFileSync(
+    new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
+  // Tag inside the thumbnail wrapper, bottom-left, version with it;
+  // meta line no longer carries campus.
+  assert.match(page, /absolute bottom-1 left-1 rounded-full bg-\[#16336d\][^>]*>\s*\{campusShort\(paper\.campus\)\}\{\(paper\.version \?\? 1\) > 1 \? ` · v\$\{paper\.version\}` : ''\}/);
+  assert.doesNotMatch(page, /showCourse \? paper\.term : null, campusShort/);
+  // Filter picker: All first, then Jim's campus order, plain style.
+  assert.match(page, /OverlayPicker label="Campus filter" plain hideLabel value=\{campusFilter\}/);
+  assert.match(page, /\{ value: 'All', label: 'All campuses' \},\s*\.\.\.CAMPUSES\.map/);
+  // Dropdowns/counts/search all go through the filter.
+  assert.match(page, /visibleOtherCourses\.map\(\(course\) => courseCard\(/);
+  assert.match(page, /campusCountFor\(course\) \?\? course\.count/);
+  assert.match(page, /paperMatchesCampus\(p\.campus, campusFilter\)/);
+  // Remembered per account like the All toggle.
+  assert.match(page, /useState<CampusFilter>\(\(\) => loadPapersCampusFilter\(userId \?\? null\)\)/);
+  assert.match(page, /savePapersCampusFilter\(userId \?\? null, next\)/);
+  const store = readFileSync(
+    new URL('../src/web/components/papers/paperStore.ts', import.meta.url), 'utf8');
+  assert.match(store, /studenthub_papers_campus_filter_v1/);
 });
