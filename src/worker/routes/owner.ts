@@ -124,6 +124,24 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
         const r = (byTypeRows.results ?? []).find((x:any)=>x.type===type);
         return { type, total:Number(r?.total??0), cached:Number(r?.cached??0), cachedBytes:Number(r?.cached_bytes??0) };
     });
+    // Papers split by exam type for the expandable Papers row
+    // (Jim, 29 Dec 2026): Mid/Final/Quiz rows, anything else
+    // (old Sessional labels etc.) grouped as Other.
+    const paperTypeRows = await db.prepare(
+        `SELECT CASE WHEN LOWER(type)='mid' THEN 'Mid'
+                     WHEN LOWER(type)='final' THEN 'Final'
+                     WHEN LOWER(type)='quiz' THEN 'Quiz'
+                     ELSE 'Other' END AS type,
+                COUNT(*) AS total,
+                SUM(CASE WHEN is_cached=1 THEN 1 ELSE 0 END) AS cached,
+                COALESCE(SUM(CASE WHEN is_cached=1 THEN size_bytes ELSE 0 END),0) AS cached_bytes
+         FROM papers WHERE storage_provider='b2' AND storage_key IS NOT NULL
+         GROUP BY 1`,
+    ).all<any>().catch(() => ({ results: [] as any[] }));
+    const paperTypes = ['Mid','Final','Quiz','Other'].map((type) => {
+        const r = (paperTypeRows.results ?? []).find((x:any)=>x.type===type);
+        return { type, total:Number(r?.total??0), cached:Number(r?.cached??0), cachedBytes:Number(r?.cached_bytes??0) };
+    });
     const failed = await db.prepare(
         `SELECT id, course_id, title, conversion_error, updated_at
          FROM course_materials WHERE conversion_status = 'failed'
@@ -156,6 +174,7 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
                 budgetMb: settings.cacheBudgetMb,
                 legacyPapers: { count: Number(papers?.kvn ?? 0), bytes: Number(papers?.kvbytes ?? 0) },
                 byType,
+                paperTypes,
             },
             db: { bytes: dbSize?.bytes != null ? Number(dbSize.bytes) : null },
         },
@@ -261,6 +280,144 @@ ownerRoutes.post('/api/owner/cache-type', async (c) => {
         `SELECT COUNT(*) AS n FROM ${table} WHERE ${scope} AND is_cached=0`,
     ).first<any>().catch(() => null);
     return c.json({ done, remaining: Number(left?.n ?? 0) });
+});
+
+// Papers KV control by exam type and by single paper (Jim,
+// 29 Dec 2026, approved mock): the Papers row in KV by type
+// expands to Mid/Final/Quiz (+Other) warm/delete and a one-paper
+// search. Same rules as cache-type: small batch per call, page
+// loops with progress, B2 originals and paper rows untouched,
+// legacy KV-original papers never selected, cache mode Off
+// means no warming, KV max size + budget enforced by
+// writeCacheCopy.
+const PAPER_TYPE_SCOPE: Record<string, string> = {
+    Mid: "LOWER(type)='mid'",
+    Final: "LOWER(type)='final'",
+    Quiz: "LOWER(type)='quiz'",
+    Other: "LOWER(type) NOT IN ('mid','final','quiz')",
+};
+const paperScope = (extra: string) =>
+    `storage_provider='b2' AND storage_key IS NOT NULL AND ${extra}`;
+
+async function warmPaperRows(c: any, scope: string, limit: number) {
+    const config = storageConfig(c.env);
+    if (!config) return null;
+    const settings = await loadStorageSettings(c.env.gpa_db);
+    if (settings.cacheMode === 'off') return { off: true, done: 0 };
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id, storage_key FROM papers WHERE ${scope} AND is_cached=0 ORDER BY id LIMIT ?`,
+    ).bind(limit).all().catch(() => ({ results: [] as any[] }));
+    let done = 0;
+    for (const row of rows.results ?? []) {
+        const res = await getObject(config, row.storage_key).catch(() => null);
+        if (res?.ok) {
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            if (await writeCacheCopy(c.env, 'paper', row.id, bytes, settings)) done += 1;
+        }
+    }
+    return { off: false, done };
+}
+
+async function deletePaperKvRows(c: any, scope: string, limit: number) {
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id FROM papers WHERE ${scope} AND is_cached=1 ORDER BY id LIMIT ?`,
+    ).bind(limit).all().catch(() => ({ results: [] as any[] }));
+    let done = 0;
+    for (const row of rows.results ?? []) {
+        await c.env.PAPERS.delete(`paper:${row.id}`).catch(() => undefined);
+        await c.env.gpa_db.prepare('UPDATE papers SET is_cached=0 WHERE id=?')
+            .bind(row.id).run().catch(() => undefined);
+        done += 1;
+    }
+    return done;
+}
+
+const papersLeft = async (c: any, scope: string, cached: 0 | 1) => {
+    const left = await c.env.gpa_db.prepare(
+        `SELECT COUNT(*) AS n FROM papers WHERE ${scope} AND is_cached=${cached}`,
+    ).first().catch(() => null);
+    return Number(left?.n ?? 0);
+};
+
+// POST /api/owner/cache-paper-type {paperType, action}
+ownerRoutes.post('/api/owner/cache-paper-type', async (c) => {
+    if (!isOwner(c)) return forbidden(c);
+    if (!c.env.PAPERS) return c.json({ error: 'KV storage not configured' }, 503);
+    const body = await c.req.json().catch(() => null);
+    const scope = PAPER_TYPE_SCOPE[body?.paperType];
+    const action = body?.action;
+    if (!scope || !['delete','warm'].includes(action)) {
+        return c.json({ error: 'Invalid paper type or action.' }, 400);
+    }
+    const full = paperScope(scope);
+    if (action === 'delete') {
+        const done = await deletePaperKvRows(c, full, 20);
+        return c.json({ done, remaining: await papersLeft(c, full, 1) });
+    }
+    const result = await warmPaperRows(c, full, 5);
+    if (!result) return c.json({ error: 'B2 storage not configured' }, 503);
+    if (result.off) return c.json({ error: 'Cache mode is Off — turn it on in Cache settings first.' }, 409);
+    return c.json({ done: result.done, remaining: await papersLeft(c, full, 0) });
+});
+
+// GET /api/owner/papers-search?q= — owner one-paper picker.
+// Matches course, term, type, campus and title; B2 papers only
+// (legacy KV originals have no separate cache copy to control).
+ownerRoutes.get('/api/owner/papers-search', async (c) => {
+    if (!isOwner(c)) return forbidden(c);
+    const q = (c.req.query('q') ?? '').trim().slice(0, 80);
+    if (!q) return c.json({ papers: [] });
+    const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id, course_code, term, type, title, campus, version,
+                size_bytes, is_cached
+         FROM papers
+         WHERE storage_provider='b2' AND storage_key IS NOT NULL
+           AND (course_code LIKE ? ESCAPE '\\' OR term LIKE ? ESCAPE '\\'
+                OR type LIKE ? ESCAPE '\\' OR campus LIKE ? ESCAPE '\\'
+                OR COALESCE(title,'') LIKE ? ESCAPE '\\'
+                OR (course_code || ' ' || term || ' ' || type) LIKE ? ESCAPE '\\')
+         ORDER BY course_code, term DESC, type, campus, version
+         LIMIT 20`,
+    ).bind(like, like, like, like, like, like).all()
+        .catch(() => ({ results: [] as any[] }));
+    return c.json({
+        papers: (rows.results ?? []).map((r: any) => ({
+            id: r.id, courseCode: r.course_code, term: r.term, type: r.type,
+            title: r.title ?? null, campus: r.campus ?? 'Islamabad',
+            version: r.version ?? 1, sizeBytes: Number(r.size_bytes ?? 0),
+            cached: r.is_cached === 1,
+        })),
+    });
+});
+
+// POST /api/owner/cache-paper {paperId, action} — one paper only.
+ownerRoutes.post('/api/owner/cache-paper', async (c) => {
+    if (!isOwner(c)) return forbidden(c);
+    if (!c.env.PAPERS) return c.json({ error: 'KV storage not configured' }, 503);
+    const body = await c.req.json().catch(() => null);
+    const id = Number(body?.paperId);
+    const action = body?.action;
+    if (!Number.isInteger(id) || id <= 0 || !['delete','warm'].includes(action)) {
+        return c.json({ error: 'Invalid paper or action.' }, 400);
+    }
+    const scope = paperScope(`id=${id}`);
+    const row = await c.env.gpa_db.prepare(
+        `SELECT id, is_cached FROM papers WHERE ${scope}`,
+    ).first().catch(() => null);
+    if (!row) return c.json({ error: 'Paper not found in B2.' }, 404);
+    if (action === 'delete') {
+        const done = await deletePaperKvRows(c, scope, 1);
+        return c.json({ done, cached: false });
+    }
+    if (row.is_cached === 1) return c.json({ done: 0, cached: true });
+    const result = await warmPaperRows(c, scope, 1);
+    if (!result) return c.json({ error: 'B2 storage not configured' }, 503);
+    if (result.off) return c.json({ error: 'Cache mode is Off — turn it on in Cache settings first.' }, 409);
+    if (result.done === 0) {
+        return c.json({ error: 'Could not warm this paper — it may be over the KV max file size.' }, 422);
+    }
+    return c.json({ done: 1, cached: true });
 });
 
 // POST /api/owner/migrate-old-papers — copy old KV papers to B2,
