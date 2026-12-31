@@ -11,7 +11,7 @@
 // themselves. Once per isolate per database; every statement
 // is IF NOT EXISTS and individually guarded, so a table that
 // does not exist yet (fresh DB, tests) only skips its index.
-// Migrations 0032 + 0034 carry the same list for fresh databases.
+// Migrations 0032 + 0034 + 0035 carry the same list for fresh databases.
 export const DB_INDEXES: string[] = [
     // Auth: every login/register/reset looks users up by
     // LOWER(email); the UNIQUE index on email cannot serve it.
@@ -35,6 +35,11 @@ export const DB_INDEXES: string[] = [
     // Papers: counts group by course, lists filter by course.
     'CREATE INDEX IF NOT EXISTS idx_papers_course_term_type ON papers (course_code, term, type)',
     'CREATE INDEX IF NOT EXISTS idx_papers_upper_course ON papers (UPPER(course_code))',
+    // Papers catalogue groups by course_code + campus (issue
+    // #56): covering index, so the GROUP BY needs no temp
+    // B-tree. Jim created it by hand in live D1 on 29 Dec 2026;
+    // this records it in code so a fresh DB gets it too.
+    'CREATE INDEX IF NOT EXISTS idx_papers_course_campus ON papers (course_code, campus)',
     'CREATE INDEX IF NOT EXISTS idx_user_saved_papers_paper ON user_saved_papers (paper_id)',
     'CREATE INDEX IF NOT EXISTS idx_user_paper_opens_paper ON user_paper_opens (paper_id)',
     // Materials / feed: course lists, feed groups by post,

@@ -1,0 +1,18 @@
+-- Issue #56 (31 Dec 2026): record idx_papers_course_campus in
+-- the repo. Jim created it by hand in the live D1 console on
+-- 29 Dec 2026 for the papers catalogue query, which groups by
+-- course_code + campus:
+--   SELECT p.course_code, p.campus, COUNT(*) AS n,
+--          MAX(pr.name) AS course_name
+--   FROM papers p
+--   LEFT JOIN preset_courses pr
+--     ON UPPER(pr.code) = UPPER(p.course_code)
+--   GROUP BY p.course_code, p.campus
+-- The covering index serves that GROUP BY in index order, so
+-- SQLite needs no USE TEMP B-TREE FOR GROUP BY (EXPLAIN checked
+-- in tests/migration-audit.test.ts). IF NOT EXISTS makes this
+-- safe on production, where the index already exists, and on a
+-- fresh database built from migrations alone. Runtime ensure
+-- carries the same statement (src/worker/dbIndexes.ts), since
+-- migrations do not run on deploy.
+CREATE INDEX IF NOT EXISTS idx_papers_course_campus ON papers (course_code, campus);

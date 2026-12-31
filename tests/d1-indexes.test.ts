@@ -11,6 +11,7 @@ test('expression indexes cover the UPPER/LOWER filters that full-scanned', () =>
         'users (LOWER(email))',
         'preset_courses (UPPER(code))',
         'papers (course_code, term, type)',
+        'papers (course_code, campus)',
         'course_materials (UPPER(course_id), kind, created_at DESC)',
         'course_materials (post_id, id)',
         'teachers (LOWER(name))',
@@ -27,9 +28,10 @@ test('expression indexes cover the UPPER/LOWER filters that full-scanned', () =>
     assert.equal(new Set(DB_INDEXES).size, DB_INDEXES.length);
 });
 
-test('migrations 0032 + 0034 carry the runtime list', () => {
+test('migrations 0032 + 0034 + 0035 carry the runtime list', () => {
     const migration = read('migrations/0032_d1_indexes.sql')
-        + read('migrations/0034_runtime_schema_audit.sql');
+        + read('migrations/0034_runtime_schema_audit.sql')
+        + read('migrations/0035_papers_course_campus_index.sql');
     // 0034 records the runtime-only tables/columns (post_id,
     // teachers, teacher_courses, teacher_id) and the indexes on
     // them, plus idx_papers_cached and idx_mcp_activity_created_at,

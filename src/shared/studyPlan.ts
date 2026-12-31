@@ -87,6 +87,44 @@ export function pktToday(now: Date = new Date()): string {
   }).format(now);
 }
 
+/** Minutes since midnight in Asia/Karachi. */
+export function pktMinutes(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? 0) % 24;
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+export interface ExamLike { date: string; endTime?: string | null }
+
+function examEndMinutes(endTime?: string | null): number | null {
+  const match = String(endTime ?? '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!match) return null;
+  let hours = Number(match[1]);
+  const meridiem = match[3]?.toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  if (hours > 23 || Number(match[2]) > 59) return null;
+  return hours * 60 + Number(match[2]);
+}
+
+/** Upcoming = future date, or today before its end time (PKT).
+ *  A finished exam stops being "next" the moment it ends, not at
+ *  midnight (Jim, 31 Dec 2026 — EW ended 11:30, hero still showed
+ *  it at 14:14). No end time: upcoming through its whole day. */
+export function isUpcomingExam(exam: ExamLike, now: Date = new Date()): boolean {
+  const today = pktToday(now);
+  if (exam.date !== today) return exam.date > today;
+  const end = examEndMinutes(exam.endTime);
+  return end === null || pktMinutes(now) < end;
+}
+
+export function upcomingExams<T extends ExamLike>(exams: T[], now: Date = new Date()): T[] {
+  return exams.filter((exam) => isUpcomingExam(exam, now));
+}
+
 // --- Topic paste ----------------------------------------------------------
 
 /** One topic per line. Leading bullets/numbers stripped, blanks and
