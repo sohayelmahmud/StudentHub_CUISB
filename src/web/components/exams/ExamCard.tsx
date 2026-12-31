@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
 import ExamResourceLinks from './ExamResourceLinks';
-import { diffDays, examGapLabel, pktToday } from '@shared/studyPlan';
+import { diffDays, examGapLabel, pktToday, upcomingExams } from '@shared/studyPlan';
 
 function formatExamDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -20,7 +20,9 @@ function examDaysLabel(iso: string): string {
 export default function ExamCard({ exams, nextExamPapers, nextExamMaterials = 0, onOpenPapers, onOpenNotes, restOnly = false }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; nextExamMaterials?: number; onOpenPapers?: () => void; onOpenNotes?: () => void; restOnly?: boolean }) {
   const [showAllExams, setShowAllExams] = useState(false);
   const todayIso = pktToday();
-  const upcoming = exams.filter((exam) => exam.date >= todayIso);
+  // Finished exams leave the list at their end time, so Rest of
+  // the exams never keeps today's done paper (Jim, 31 Dec 2026).
+  const upcoming = upcomingExams(exams);
   const nextExam = upcoming[0];
   if (!nextExam) return null;
   // Hero already shows the next exam: golden card = the rest.

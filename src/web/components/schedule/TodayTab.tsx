@@ -14,9 +14,9 @@ import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/stude
 import { Card, Icon, titleCaseName } from '../shared';
 import GridMenu from '../nav/GridMenu';
 import ThemeToggle from '../nav/ThemeToggle';
-import { allClassesPermanentlyOffBefore, applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
+import { applyClassExceptions, heroShowsExam, isHeroEligible } from '@shared/classExceptions';
 import { weekdayOfDate } from '@shared/makeup';
-import { pktToday } from '@shared/studyPlan';
+import { pktToday, upcomingExams as filterUpcomingExams } from '@shared/studyPlan';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -230,8 +230,11 @@ export default function TodayTab({
   // off exception whose date has fully passed (next day).
   const todayIso = pktToday();
   const exceptions = schedule.classExceptions ?? [];
-  const allClassesOff = allClassesPermanentlyOffBefore(schedule.slots, exceptions, todayIso);
-  const upcomingExams = exams.filter((exam) => exam.date >= todayIso);
+  // No dated timetable at all also gets the exam hero (Jim,
+  // 31 Dec 2026); dated slots not all permanent-off keep the
+  // class hero. Finished exams drop out at their end time.
+  const allClassesOff = heroShowsExam(schedule.slots, exceptions, todayIso);
+  const upcomingExams = filterUpcomingExams(exams);
   const heroExam = allClassesOff ? upcomingExams[0] : undefined;
   const examDays = heroExam
     ? Math.round((Date.parse(`${heroExam.date}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000)

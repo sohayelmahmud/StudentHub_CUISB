@@ -46,6 +46,7 @@ test('fresh DB from all migrations has the runtime-only tables, columns and inde
         'idx_papers_cached', 'idx_teachers_lower_name',
         'idx_teacher_courses_upper_course', 'idx_routine_slots_teacher',
         'idx_mcp_activity_created_at', 'idx_preset_courses_upper_code',
+        'idx_papers_course_campus',
     ]) assert.ok(indexes.has(index), `missing index ${index}`);
     db.close();
 });
@@ -77,4 +78,19 @@ test('every runtime DB_INDEXES name appears in the migrations', () => {
         assert.ok(name, sql);
         assert.ok(inMigrations.has(name), `${name} not in any migration`);
     }
+});
+
+test('papers catalogue GROUP BY uses idx_papers_course_campus, no temp B-tree (issue #56)', () => {
+    const db = freshDb();
+    // Exact catalogue shape from src/worker/routes/papers.ts.
+    const plan = (db.prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT p.course_code, p.campus, COUNT(*) AS n, MAX(pr.name) AS course_name
+         FROM papers p
+         LEFT JOIN preset_courses pr ON UPPER(pr.code) = UPPER(p.course_code)
+         GROUP BY p.course_code, p.campus ORDER BY p.course_code`,
+    ).all() as any[]).map((r) => r.detail).join('\n');
+    assert.match(plan, /SCAN p USING COVERING INDEX idx_papers_course_campus/);
+    assert.doesNotMatch(plan, /USE TEMP B-TREE FOR GROUP BY/);
+    db.close();
 });

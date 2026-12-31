@@ -87,6 +87,25 @@ export function allClassesPermanentlyOffBefore(
             && exceptionMatchesSlot(e, slot)));
 }
 
+/** Hero shows the next exam when classes are permanently off, or
+ *  when there is no dated timetable at all — a section with only
+ *  an exam schedule (timetable deleted / never set) still gets
+ *  its exam in the hero (Jim, 31 Dec 2026). Hybrid/undated-only
+ *  slots count as no timetable, same exclusion as above: they
+ *  have no day/time to be a hero class either. Dated slots that
+ *  are not all permanent-off keep the class hero, unchanged. */
+export function heroShowsExam(
+    slots: ExceptionSlotLike[],
+    exceptions: ClassException[],
+    date: string,
+): boolean {
+    const hasDated = slots.some((slot) =>
+        String(slot.slot_type ?? '').toLowerCase() !== 'hybrid'
+        && slot.day_of_week && slot.start_time && slot.end_time
+        && slot.end_time > slot.start_time);
+    return !hasDated || allClassesPermanentlyOffBefore(slots, exceptions, date);
+}
+
 function exceptionMatchesSlot(exception: ClassException, slot: ExceptionSlotLike): boolean {
     if (exception.slotId && exception.slotId === slot.id) return true;
     return exception.courseCode.toUpperCase() === slot.course_code.toUpperCase()

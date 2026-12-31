@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
 import { weekdayOfDate } from '@shared/makeup';
-import { diffDays, pktToday } from '@shared/studyPlan';
+import { diffDays, pktToday, upcomingExams } from '@shared/studyPlan';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
@@ -1523,10 +1523,9 @@ export default function StudentHub({
           onRetry={() => setHomeRetry((n) => n + 1)}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           nextExamPapers={(() => {
-            const upcoming = exams
-              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+            const upcoming = upcomingExams(exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase())))
               .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
-              .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (!upcoming) return null;
             return {
@@ -1536,19 +1535,17 @@ export default function StudentHub({
             };
           })()}
           onOpenPapers={() => {
-            const upcoming = exams
-              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+            const upcoming = upcomingExams(exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase())))
               .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
-              .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
             selectTab('Papers');
           }}
           onOpenNotes={() => {
-            const upcoming = exams
-              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+            const upcoming = upcomingExams(exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase())))
               .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
-              .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (!upcoming) return;
             // Notes list first, then that course's materials page
