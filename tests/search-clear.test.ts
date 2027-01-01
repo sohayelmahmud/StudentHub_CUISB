@@ -43,3 +43,16 @@ test('plain search boxes get the same clear label', () => {
     assert.match(owner, /\{courseQuery \? \(/);
     assert.match(owner, /<SearchClear/);
 });
+
+test('dark expanded search: opaque surface, no outline or ring (Jim, 1 Jan 2027)', () => {
+    const css = read('src/web/index.css');
+    // one opaque surface variable per mode feeds pill + gradient
+    assert.match(css, /\.expandable-search \{ --search-surface: #ffffff; \}/);
+    assert.match(css, /html\[data-mode="dark"\] \.expandable-search \{ --search-surface: #1a2130; \}/);
+    assert.match(css, /\.expandable-search\.is-open \.notes-search \{\s*background-color: var\(--search-surface\) !important;/);
+    assert.match(css, /\.expandable-search \.search-clear \{ --search-clear-bg: var\(--search-surface\); \}/);
+    // no translucent dark surface left on the expandable pill
+    assert.doesNotMatch(css, /--expandable-search-bg/);
+    // input: no outline, no ring, no border in any theme/state
+    assert.match(css, /\.expandable-search-input,\s*\.expandable-search-input:focus,\s*\.expandable-search-input:focus-visible \{[^}]*outline: none !important;[^}]*border: 0 !important;[^}]*box-shadow: none !important;/s);
+});
