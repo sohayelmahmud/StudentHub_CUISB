@@ -95,8 +95,16 @@ html[data-mode="dark"] :where(input, select, textarea)[class*="border"]:not([cla
   opacity: 0;
   transition: opacity 180ms ease-out;
 }
-.expandable-search.is-open .notes-search { background-color: #fff; }
-html[data-mode="dark"] .expandable-search { --expandable-search-bg: rgba(26,33,48,.96); }
+/* Expanded search surface is opaque in every theme (Jim, 1 Jan
+   2027): the dark .notes-search rule below painted it
+   rgba(26,33,48,.85) !important, so YOUR COURSES / All courses
+   and its toggle showed through the open pill, text over text.
+   One surface variable feeds the pill and the clear gradient. */
+.expandable-search { --search-surface: #ffffff; }
+html[data-mode="dark"] .expandable-search { --search-surface: #1a2130; }
+.expandable-search.is-open .notes-search {
+  background-color: var(--search-surface) !important;
+}
 /* Search clear label (Jim, 1 Jan 2027): the browser's own
    type=search clear X sat beside our close X, identical and
    indistinguishable. Hide the native one everywhere; the
@@ -112,8 +120,11 @@ input[type="search"]::-webkit-search-cancel-button {
   background: linear-gradient(to right, transparent, var(--search-clear-bg, #ffffff) 30px);
 }
 html[data-mode="dark"] .search-clear { --search-clear-bg: #1a2130; }
-.expandable-search .search-clear { --search-clear-bg: #ffffff; }
-html[data-mode="dark"] .expandable-search .search-clear { --search-clear-bg: rgb(26,33,48); }
+html[data-theme="glass"] .search-clear { --search-clear-bg: rgba(255,255,255,.68); }
+html[data-theme="glass"][data-mode="dark"] .search-clear { --search-clear-bg: rgba(26,33,48,.68); }
+/* Inside the expandable pill the gradient ends in the pill's own
+   opaque surface, same variable, so no band shows in dark. */
+.expandable-search .search-clear { --search-clear-bg: var(--search-surface); }
 .expandable-search.is-open .expandable-search-input,
 .expandable-search.is-open .expandable-search-close {
   opacity: 1;
@@ -123,10 +134,18 @@ html[data-mode="dark"] .notes-search:focus-within {
   box-shadow: none;
   outline: none;
 }
-.expandable-search-input:focus {
-  outline: none;
-  border: none;
-  box-shadow: none;
+/* No outline, no ring on the search input in any theme (Jim,
+   1 Jan 2027): dark showed a blue square around the input —
+   the global dark focus border-colour on the input's own box.
+   Light has nothing; dark matches. !important so no global
+   focus rule can repaint it. */
+.expandable-search-input,
+.expandable-search-input:focus,
+.expandable-search-input:focus-visible {
+  outline: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
 }
 
 :where(button, a[href], input, select, textarea) {

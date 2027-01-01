@@ -32,7 +32,7 @@ export default function ExpandableSearch({
       style={{ width: open ? expandedWidth : 40, ...style }}
     >
       <label className="notes-search relative flex h-11 items-center gap-1.5 overflow-hidden rounded-full px-3"
-        style={open ? { backgroundColor: 'var(--expandable-search-bg, #ffffff)' } : undefined}>
+        style={open ? { backgroundColor: 'var(--search-surface, #ffffff)' } : undefined}>
         <button
           type="button" aria-label={label} aria-expanded={open}
           onClick={() => { if (!open) onOpenChange(true); else inputRef.current?.focus(); }}
