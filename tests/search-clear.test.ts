@@ -56,3 +56,10 @@ test('dark expanded search: opaque surface, no outline or ring (Jim, 1 Jan 2027)
     // input: no outline, no ring, no border in any theme/state
     assert.match(css, /\.expandable-search-input,\s*\.expandable-search-input:focus,\s*\.expandable-search-input:focus-visible \{[^}]*outline: none !important;[^}]*border: 0 !important;[^}]*box-shadow: none !important;/s);
 });
+
+test('collapsed search is icon only, no circle background (Jim, 1 Jan 2027)', () => {
+    const css = read('src/web/index.css');
+    assert.match(css, /\.expandable-search:not\(\.is-open\) \.notes-search \{[^}]*background-color: transparent !important;[^}]*box-shadow: none !important;[^}]*backdrop-filter: none !important;/s);
+    // expanded pill keeps its opaque surface
+    assert.match(css, /\.expandable-search\.is-open \.notes-search \{\s*background-color: var\(--search-surface\) !important;/);
+});

@@ -105,6 +105,22 @@ html[data-mode="dark"] .expandable-search { --search-surface: #1a2130; }
 .expandable-search.is-open .notes-search {
   background-color: var(--search-surface) !important;
 }
+/* Collapsed search is icon only, no circle (Jim, 1 Jan 2027):
+   the dark .notes-search rule painted a round background
+   behind the magnifier in both themes. Transparent in every
+   theme; tap target and layout unchanged, expanded pill
+   keeps its opaque surface above. */
+.expandable-search:not(.is-open) .notes-search {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.expandable-search .notes-search {
+  transition: background-color 180ms ease-out;
+}
 /* Search clear label (Jim, 1 Jan 2027): the browser's own
    type=search clear X sat beside our close X, identical and
    indistinguishable. Hide the native one everywhere; the
