@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackButton, Card, Icon, type IconName } from '../shared';
+import SearchClear from '../shared/SearchClear';
 
 // Owner section (Jim, 26 Dec 2026): below Teacher info / Visible
 // courses in his profile, like the CR section — a few option rows
@@ -172,6 +173,7 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
   const [papersOpen, setPapersOpen] = useState(false);
   const [paperBusy, setPaperBusy] = useState('');
   const [courseQuery, setCourseQuery] = useState('');
+  const courseSearchRef = useRef<HTMLInputElement>(null);
   type CoursePick = { courseCode: string; courseName: string | null; total: number; cached: number; cachedBytes: number };
   const [courseResults, setCourseResults] = useState<CoursePick[]>([]);
   const [coursePick, setCoursePick] = useState<CoursePick | null>(null);
@@ -486,11 +488,19 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                               ))}
                             <div className="mt-1 min-w-0 rounded-xl border border-[#eef0ec] bg-[#f7f8f5] p-3">
                               <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">One course</p>
-                              <input type="search" value={courseQuery}
-                                onChange={(event) => void searchCourses(event.target.value)}
-                                placeholder="Search course… CSC241"
-                                aria-label="Search one course"
-                                className="mt-2 w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]" />
+                              <div className="relative mt-2">
+                                <input ref={courseSearchRef} type="search" value={courseQuery}
+                                  onChange={(event) => void searchCourses(event.target.value)}
+                                  placeholder="Search course… CSC241"
+                                  aria-label="Search one course"
+                                  className="w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]" />
+                                {courseQuery ? (
+                                  <SearchClear
+                                    className="right-1"
+                                    onClear={() => { void searchCourses(''); courseSearchRef.current?.focus(); }}
+                                  />
+                                ) : null}
+                              </div>
                               {courseQuery.trim() && courseResults.length > 0 && (
                                 <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto">
                                   {courseResults.map((course) => (
