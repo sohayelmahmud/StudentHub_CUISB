@@ -13,6 +13,7 @@ import { searchCourses } from '@shared/courseSearch';
 import { pktToday } from '@shared/studyPlan';
 import { allClassesPermanentlyOffBefore, applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import SearchClear from '../shared/SearchClear';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
 import { useTaskSettings } from '../tasks/taskSettings';
@@ -240,6 +241,7 @@ export default function TimetableTab({
   const suppressClick = useRef(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
   const [search, setSearch] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedCourse, setSelectedCourse] = useState('');
   const [actionError, setActionError] = useState('');
   const [busyAction, setBusyAction] = useState(false);
@@ -719,14 +721,23 @@ export default function TimetableTab({
             </div>
           ) : !selectedCourse ? (
             <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-1">
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search code, name or alias (oop, tnw…)"
-                aria-label="Search courses"
-                className="w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
-              />
+              <div className="relative">
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search code, name or alias (oop, tnw…)"
+                  aria-label="Search courses"
+                  className="w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
+                />
+                {search ? (
+                  <SearchClear
+                    className="right-1"
+                    onClear={() => { setSearch(''); searchInputRef.current?.focus(); }}
+                  />
+                ) : null}
+              </div>
               {matchingCourses.length ? matchingCourses.map((course) => (
                 <button
                   key={course.code}

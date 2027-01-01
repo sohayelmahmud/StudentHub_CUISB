@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Icon } from '../shared';
+import SearchClear from './SearchClear';
 
 // Search icon that smoothly expands into a pill (Jim, 27 Dec
 // 2026: the abrupt swap felt broken). Width + opacity animate
@@ -30,7 +31,7 @@ export default function ExpandableSearch({
       className={`expandable-search ${open ? 'is-open' : ''} ${className}`}
       style={{ width: open ? expandedWidth : 40, ...style }}
     >
-      <label className="notes-search flex h-11 items-center gap-1.5 overflow-hidden rounded-full px-3"
+      <label className="notes-search relative flex h-11 items-center gap-1.5 overflow-hidden rounded-full px-3"
         style={open ? { backgroundColor: 'var(--expandable-search-bg, #ffffff)' } : undefined}>
         <button
           type="button" aria-label={label} aria-expanded={open}
@@ -49,6 +50,12 @@ export default function ExpandableSearch({
           className="expandable-search-input min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none placeholder:text-[#8a97ab]"
           style={{ minHeight: 36 }}
         />
+        {open && value ? (
+          <SearchClear
+            className="right-10"
+            onClear={() => { onChange(''); inputRef.current?.focus(); }}
+          />
+        ) : null}
         <button
           type="button" aria-label="Close search" tabIndex={open ? 0 : -1}
           onMouseDown={(event) => event.preventDefault()}
